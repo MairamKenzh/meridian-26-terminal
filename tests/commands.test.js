@@ -1,0 +1,153 @@
+// Tests for the shell: commands, history, redirects, XSS, quest. node --test
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { Shell, History } = require("../js/commands.js");
+
+const text = (r) => r.lines.map((l) => (l.parts ? l.parts.map((p) => p.text).join("  ") : l.text)).join("\n");
+const run = (sh, line) => text(sh.run(line));
+
+test("every level-1 command exists and help lists it", () => {
+  const sh = new Shell();
+  const help = run(sh, "help");
+  for (const c of ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"]) {
+    assert.ok(sh.commands[c], c + " exists");
+    assert.match(help, new RegExp("^  " + c, "m"));
+  }
+});
+
+test("echo \"hello world\" keeps the space; extra spaces outside quotes collapse", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, 'echo "hello world"'), "hello world");
+  assert.equal(run(sh, 'echo "hello    world"'), "hello    world");
+  assert.equal(run(sh, "echo   hello     world  "), "hello world");
+  assert.equal(run(sh, "echo"), "");
+});
+
+test("XSS: echo <script> returns plain text, not HTML", () => {
+  const sh = new Shell();
+  const r = sh.run("echo <script>alert(1)</script>");
+  assert.equal(r.lines[0].text, "<script>alert(1)</script>");
+  assert.equal(r.lines[0].html, undefined); // the shell never produces HTML
+  assert.equal(sh.fs.exists("alert(1)</script"), false); // and no file was created by accident
+});
+
+test("empty and whitespace input do nothing and are not saved", () => {
+  const sh = new Shell();
+  assert.deepEqual(sh.run("").lines, []);
+  assert.deepEqual(sh.run("    ").lines, []);
+  assert.equal(sh.history.items.length, 0);
+});
+
+test("history: no empty commands, no duplicates in a row, clear with -c", () => {
+  const h = new History();
+  ["ls", "ls", "  ls  ", "", "   ", "pwd", "ls"].forEach((c) => h.add(c));
+  assert.deepEqual(h.items, ["ls", "pwd", "ls"]);
+  const sh = new Shell();
+  sh.run("pwd"); sh.run("pwd"); sh.run("ls");
+  assert.match(run(sh, "history"), /1  pwd\n2  ls\n3  history/);
+  sh.run("history -c");
+  assert.deepEqual(sh.history.items, []);
+});
+
+test("history is limited to 200 and survives save/load", () => {
+  const sh = new Shell();
+  for (let i = 0; i < 250; i++) sh.run("echo " + i);
+  assert.equal(sh.history.items.length, 200);
+  const copy = new Shell(JSON.parse(JSON.stringify(sh)));
+  assert.equal(copy.history.items.at(-1), "echo 249");
+});
+
+test("cd traps: above root, into a file, missing folder", () => {
+  const sh = new Shell();
+  sh.run("cd ../../..");
+  assert.equal(run(sh, "pwd"), "/");
+  sh.run("cd ~");
+  assert.match(run(sh, "cd readme.txt"), /Not a directory/);
+  assert.equal(run(sh, "pwd"), "/home/guest");
+  assert.match(run(sh, "cd nowhere"), /No such file or directory/);
+  assert.match(run(sh, "cd a b"), /too many arguments/);
+});
+
+test("cat traps: missing file, folder, no argument; several files", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "cat nope.txt"), /cat: nope\.txt: No such file or directory/);
+  assert.match(run(sh, "cat /hotel"), /Is a directory/);
+  assert.match(run(sh, "cat"), /which file/);
+  sh.run("echo one > a.txt"); sh.run("echo two > b.txt");
+  assert.equal(run(sh, "cat a.txt b.txt"), "one\ntwo");
+});
+
+test("mkdir, touch, ls, ls -a, files with spaces", () => {
+  const sh = new Shell();
+  sh.run("mkdir photos");
+  sh.run('touch "my notes.txt"');
+  const ls = run(sh, "ls");
+  assert.match(ls, /photos\//);
+  assert.match(ls, /my notes\.txt/);
+  assert.doesNotMatch(ls, /\.secret/);
+  assert.match(run(sh, "ls -a"), /\.secret/);
+  assert.match(run(sh, "mkdir photos"), /File exists/);
+  assert.match(run(sh, "mkdir"), /missing folder name/);
+  assert.match(run(sh, "ls -z"), /unknown option -z/);
+});
+
+test("echo > and >> write to files; > with other commands is refused", () => {
+  const sh = new Shell();
+  sh.run('echo "line one" > log.txt');
+  sh.run("echo line two >> log.txt");
+  assert.equal(run(sh, "cat log.txt"), "line one\nline two");
+  assert.match(run(sh, "ls > out.txt"), /works only with echo and cat/);
+  assert.match(run(sh, "echo x > /hotel"), /Is a directory/);
+  assert.match(run(sh, 'echo "open'), /unclosed quote/);
+});
+
+test("unknown commands suggest a close one", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "sl"), /command not found/);
+  assert.match(run(sh, "cst readme.txt"), /Did you mean "cat"/);
+  assert.match(run(sh, "LS"), /readme\.txt/); // names are case-insensitive
+});
+
+test("rm refuses dangerous targets", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "rm -rf /"), /Absolutely not/);
+  assert.match(run(sh, "rm -r ~"), /Refusing/);
+  sh.run("touch tmp.txt"); sh.run("rm tmp.txt");
+  assert.match(run(sh, "cat tmp.txt"), /No such file/);
+});
+
+test("Tab completion for commands and paths", () => {
+  const sh = new Shell();
+  assert.equal(sh.complete("hi").line, "history ");
+  assert.equal(sh.complete("cat rea").line, "cat readme.txt ");
+  assert.equal(sh.complete("cd /hotel/lo").line, "cd /hotel/lobby/");
+  assert.deepEqual(sh.complete("c").options.sort(), ["cat", "cd", "checkout", "clear", "coffee", "cowsay"]);
+});
+
+test("the full quest: guest book → hidden note → recipe → unlock → diary → checkout", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "checkout"), /haven't even found your room/);
+  assert.match(run(sh, "cd /hotel/floor3/room313"), /locked/);
+  assert.match(run(sh, "cat /hotel/floor3/room313/diary.txt"), /locked/);
+  run(sh, "cat /hotel/lobby/guestbook.txt");
+  assert.doesNotMatch(run(sh, "ls /hotel/lobby"), /desk_note/);
+  assert.match(run(sh, "ls -a /hotel/lobby"), /\.desk_note/);
+  run(sh, "cat /hotel/lobby/.desk_note");
+  run(sh, "cat /hotel/kitchen/recipes.txt");
+  assert.match(run(sh, "unlock room313 123"), /Wrong code/);
+  assert.match(run(sh, "unlock room313 472"), /swings open/);
+  sh.run("cd /hotel/floor3/room313");
+  assert.match(run(sh, "cat diary.txt"), /checkout/);
+  assert.match(run(sh, "checkout"), /THE END/);
+  assert.match(run(sh, "quest"), /You solved it/);
+  sh.run("reset");
+  assert.match(run(sh, "cd /hotel/floor3/room313"), /locked/);
+});
+
+test("themes, and grandma's polite errors", () => {
+  const sh = new Shell();
+  assert.equal(sh.run("theme cyber").theme, "cyber");
+  assert.match(run(sh, "theme disco"), /unknown theme/);
+  sh.run("theme grandma");
+  assert.match(run(sh, "cat nope"), /^Oh dear,.*sweetie\.$/);
+});

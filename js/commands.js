@@ -1,0 +1,507 @@
+/* MERIDIAN-26 — the shell: history, command table, Tab completion.
+   A command is a name → a JavaScript function that returns lines of TEXT.
+   No command runs anything real; they only read or change the VirtualFS.
+   Output lines are { text, cls } or { parts: [{ text, cls }] }; the page
+   prints them with textContent, so "<script>" stays visible characters. */
+(function (root) {
+  "use strict";
+  const isNode = typeof module !== "undefined" && module.exports;
+  const { parse } = isNode ? require("./parser.js") : root.Parser;
+  const { VirtualFS } = isNode ? require("./fs.js") : root.VFS;
+  const { createWorld } = isNode ? require("./world.js") : root.World;
+
+  const THEMES = ["amber", "green", "cyber", "grandma"];
+  const HISTORY_MAX = 200;
+
+  /* ---------- History ---------- */
+  class History {
+    constructor(items = []) { this.items = items.slice(-HISTORY_MAX); }
+    add(line) {
+      const cmd = String(line).trim();
+      if (!cmd) return false;                                   // no empty commands
+      if (this.items[this.items.length - 1] === cmd) return false; // no duplicates in a row
+      this.items.push(cmd);
+      if (this.items.length > HISTORY_MAX) this.items.shift();
+      return true;
+    }
+    clear() { this.items = []; }
+  }
+
+  /* ---------- helpers for output ---------- */
+  const out = (text, cls) => ({ text: String(text), cls: cls || "" });
+  const err = (text) => out(text, "err");
+  const linesOf = (text, cls) => String(text).split("\n").map((t) => out(t, cls));
+
+  const FORTUNES = [
+    "A guest who reads the small print never pays for the minibar.",
+    "The elevator will come. Not today.",
+    "Someone in room 313 is thinking about you. Probably about your key.",
+    "Every hotel has a secret. This one has at least four.",
+    "You will meet a tall, dark stranger. He is the coat stand.",
+    "Breakfast is served from 7 to 10. It is always 6:59.",
+    "The best room is the one you are not allowed into.",
+    "A moth is just a butterfly that works the night shift.",
+    "Do not trust a staircase that counts backwards.",
+    "Check-out is a state of mind.",
+  ];
+
+  const HELP = {
+    help: ["help [command]", "Show all commands, or details about one."],
+    ls: ["ls [-a] [path]", "List a folder. Folders end with /. -a also shows hidden .files."],
+    cd: ["cd [path]", "Go to a folder. cd alone goes home, cd .. goes up, cd - goes back."],
+    pwd: ["pwd", "Print the folder you are in."],
+    cat: ["cat file... [> file]", "Print files. With > it copies into a file."],
+    mkdir: ["mkdir [-p] folder...", "Create folders. -p also creates missing parent folders."],
+    touch: ["touch file...", "Create an empty file (an existing file is not changed)."],
+    echo: ["echo [text] [> file | >> file]", "Print text. > writes it into a file, >> adds to the end."],
+    clear: ["clear", "Clear the screen. Ctrl+L does the same."],
+    history: ["history [-c]", "Show the commands you typed. -c clears the list."],
+    tree: ["tree [path]", "Draw a folder and everything inside it."],
+    rm: ["rm [-r] path...", "Delete files. -r deletes folders too."],
+    whoami: ["whoami", "Who are you in this hotel?"],
+    date: ["date", "The hotel clock."],
+    theme: ["theme [amber|green|cyber|grandma]", "Change how the terminal looks."],
+    reset: ["reset", "Put the hotel back the way it was (files, folder, quest)."],
+    quest: ["quest", "The mystery of room 313: story, progress and a hint."],
+    unlock: ["unlock <room> <code>", "Try a code on a locked door."],
+    fortune: ["fortune", "A fortune from the hotel's old cookie jar."],
+    cowsay: ["cowsay [text]", "A moth says your text. (The hotel has no cows.)"],
+    coffee: ["coffee", "Order coffee from room service."],
+    hack: ["hack", "Hack the mainframe. Sort of."],
+  };
+  const LEVEL1 = ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"];
+  const EXTRA = ["tree", "rm", "whoami", "date", "theme", "reset"];
+  const FUN = ["quest", "unlock", "fortune", "cowsay", "coffee", "hack"];
+
+  const QUEST_STEPS = [
+    ["guest", "Read the hotel guest book (it's in the lobby).", "Try: cat /hotel/lobby/guestbook.txt"],
+    ["note", "Find what the night porter hid at the desk.", "Hidden files start with a dot. Try: ls -a /hotel/lobby"],
+    ["recipe", "Find where the master code is kept.", "The note says: the kitchen, with the recipes."],
+    ["door", "Open room 313.", "Read only the numbers of the recipe, top to bottom, then: unlock room313 <code>"],
+    ["diary", "Find out what happened to E. Vance.", "Go in: cd /hotel/floor3/room313 and read what is there."],
+    ["checkout", "Finish the story.", "The diary tells you the last command."],
+  ];
+  // Which file reveals which clue
+  const CLUE_FILES = {
+    "/hotel/lobby/guestbook.txt": "guest",
+    "/hotel/lobby/.desk_note": "note",
+    "/hotel/kitchen/recipes.txt": "recipe",
+    "/hotel/floor3/room313/diary.txt": "diary",
+  };
+
+  /* ---------- Shell ---------- */
+  class Shell {
+    constructor(saved = {}) {
+      this.fs = saved.fs ? VirtualFS.fromJSON(saved.fs) : new VirtualFS(createWorld());
+      this.history = new History(saved.history || []);
+      this.state = Object.assign({ theme: "amber", found: [], solved: false }, saved.state || {});
+      if (!THEMES.includes(this.state.theme)) this.state.theme = "amber";
+    }
+
+    prompt() {
+      const home = "/home/guest";
+      const cwd = this.fs.cwd === home ? "~" : this.fs.cwd.startsWith(home + "/") ? "~" + this.fs.cwd.slice(home.length) : this.fs.cwd;
+      return { user: "guest@meridian", cwd };
+    }
+
+    toJSON() { return { fs: this.fs.toJSON(), history: this.history.items, state: this.state }; }
+
+    found(clue) {
+      if (!this.state.found.includes(clue)) { this.state.found.push(clue); return true; }
+      return false;
+    }
+
+    // Run one line. Returns { lines, clear?, slow?, theme?, changed? }
+    run(line) {
+      this.history.add(line);
+      const p = parse(line);
+      if (p.error) return { lines: [err("parse error: " + p.error)] };
+      if (!p.name) return { lines: [] };
+
+      const cmd = this.commands[p.name];
+      if (!cmd) return { lines: this.unknown(p.name, p.args) };
+      if (p.redirect && !["echo", "cat"].includes(p.name)) {
+        return { lines: [err(p.name + ": > works only with echo and cat")] };
+      }
+
+      let result;
+      try {
+        result = cmd.call(this, p.args, p) || {};
+      } catch (e) {
+        result = { lines: [err(p.name + ": " + (e.message || e))] };
+      }
+      if (Array.isArray(result)) result = { lines: result };
+      result.lines = result.lines || [];
+
+      // echo/cat with > or >>: send the text into a file instead of the screen
+      if (p.redirect) {
+        const text = result.lines.filter((l) => l.cls !== "err").map((l) => l.text).join("\n");
+        const errors = result.lines.filter((l) => l.cls === "err");
+        try {
+          this.fs.write(p.redirect.path, text + "\n", { append: p.redirect.mode === ">>" });
+          result = { lines: errors, changed: true };
+        } catch (e) {
+          result = { lines: errors.concat(err(p.name + ": " + e.message)) };
+        }
+      }
+      if (this.state.theme === "grandma") {
+        result.lines.forEach((l) => { if (l.cls === "err") l.text = "Oh dear, " + l.text.charAt(0).toLowerCase() + l.text.slice(1) + " Never mind, sweetie."; });
+      }
+      return result;
+    }
+
+    unknown(name, args) {
+      if (name === "sudo") return [err("Nice try. The night porter does not take orders from guests.")];
+      if (name === "xyzzy") return [out("A hollow voice says: 'Wrong game. But I like your style.'", "accent")];
+      if (name === "exit" || name === "logout") return [out("You can't leave. You haven't checked out. (Type quest.)", "accent")];
+      if (name === "hello" || name === "hi") return [out("Good evening. The porter nods at you.", "accent")];
+      if (name === "bellhop") return [out("🛎  Ding! Nobody comes. Somewhere upstairs a door closes.", "accent")];
+      const close = Object.keys(this.commands).find((c) => levenshtein(c, name) === 1);
+      return [err(`${name}: command not found.` + (close ? ` Did you mean "${close}"?` : " Type help."))];
+    }
+
+    complete(line) {
+      // Tab completion for command names (first word) and paths (other words).
+      const m = String(line).match(/^(.*?)(\S*)$/);
+      const before = m[1];
+      const word = m[2];
+      if (!before.trim()) {
+        const names = Object.keys(this.commands).filter((c) => c.startsWith(word.toLowerCase()));
+        return completion(before, word, names.map((n) => n + " "));
+      }
+      const slash = word.lastIndexOf("/");
+      const dirPart = slash >= 0 ? word.slice(0, slash + 1) : "";
+      const namePart = slash >= 0 ? word.slice(slash + 1) : word;
+      let entries = [];
+      try { entries = this.fs.list(dirPart || ".", { all: namePart.startsWith(".") }); } catch (e) { return { line, options: [] }; }
+      const names = entries.filter((e) => e.name.startsWith(namePart)).map((e) => dirPart + e.name + (e.type === "dir" ? "/" : " "));
+      return completion(before, word, names);
+    }
+  }
+
+  function completion(before, word, options) {
+    if (options.length === 1) return { line: before + escapeArg(options[0]), options: [] };
+    if (!options.length) return { line: before + word, options: [] };
+    let common = options[0];
+    for (const o of options) while (!o.startsWith(common)) common = common.slice(0, -1);
+    return { line: before + (common.length > word.length ? escapeArg(common) : word), options: options.map((o) => o.trim()) };
+  }
+  function escapeArg(s) { return s.replace(/ (?=.)/g, "\\ "); }
+
+  function levenshtein(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    return d[a.length][b.length];
+  }
+
+  function splitFlags(args, allowed) {
+    const flags = new Set();
+    const rest = [];
+    for (const a of args) {
+      if (/^-[a-zA-Z]+$/.test(a)) {
+        for (const f of a.slice(1)) {
+          if (!allowed.includes(f)) throw new Error("unknown option -" + f);
+          flags.add(f);
+        }
+      } else rest.push(a);
+    }
+    return { flags, rest };
+  }
+
+  /* ---------- the commands ---------- */
+  Shell.prototype.commands = {
+    help(args) {
+      if (args[0]) {
+        const h = HELP[args[0].toLowerCase()];
+        if (!h) return [err(`help: no help for "${args[0]}"`)];
+        return [out(h[0], "accent"), out("  " + h[1])];
+      }
+      const row = (names) => names.map((n) => out(`  ${HELP[n][0].padEnd(34)}${HELP[n][1]}`));
+      return [
+        out("MERIDIAN-26 · commands", "accent"),
+        ...row(LEVEL1),
+        out(""), out("More:", "accent"), ...row(EXTRA),
+        out(""), out("Hotel:", "accent"), ...row(FUN),
+        out(""), out("Tips: Tab completes names · ↑/↓ history · Ctrl+L clears · \"quotes\" keep spaces", "dim"),
+      ];
+    },
+
+    ls(args) {
+      const { flags, rest } = splitFlags(args, ["a", "l"]);
+      const targets = rest.length ? rest : ["."];
+      const lines = [];
+      targets.forEach((t, i) => {
+        try {
+          const entries = this.fs.list(t, { all: flags.has("a") });
+          if (targets.length > 1) lines.push(out(t + ":", "dim"));
+          if (!entries.length) { lines.push(out("(empty)", "dim")); }
+          else if (flags.has("l")) {
+            entries.forEach((e) => lines.push(out(`${e.type === "dir" ? "d" : "-"}${e.locked ? " 🔒 " : "    "}${e.name}${e.type === "dir" ? "/" : ""}`, e.type === "dir" ? "dir" : "")));
+          } else {
+            lines.push({ parts: entries.map((e) => ({ text: e.name + (e.type === "dir" ? "/" : "") + (e.locked ? "🔒" : ""), cls: e.type === "dir" ? (e.locked ? "dir locked" : "dir") : e.name.startsWith(".") ? "hidden" : "" })) });
+          }
+          if (targets.length > 1 && i < targets.length - 1) lines.push(out(""));
+        } catch (e) { lines.push(err("ls: " + e.message)); }
+      });
+      return lines;
+    },
+
+    cd(args) {
+      if (args.length > 1) return [err("cd: too many arguments")];
+      try {
+        this.fs.cd(args[0] === undefined ? undefined : args[0]);
+        return { lines: [], changed: true };
+      } catch (e) {
+        if (e.code === "EACCES") {
+          return [err("cd: " + e.message), out(`  A brass plate says: "Master code required." Try: unlock ${this.fs.baseName(this.fs.normalize(args[0]))} <code>`, "dim")];
+        }
+        throw e;
+      }
+    },
+
+    pwd() { return [out(this.fs.cwd)]; },
+
+    cat(args) {
+      if (!args.length) return [err("cat: which file? Example: cat readme.txt")];
+      const lines = [];
+      let clue = null;
+      for (const a of args) {
+        try {
+          const text = this.fs.read(a);
+          lines.push(...linesOf(text.replace(/\n$/, "")));
+          const c = CLUE_FILES[this.fs.normalize(a)];
+          if (c && this.found(c)) clue = c;
+        } catch (e) { lines.push(err("cat: " + e.message)); }
+      }
+      if (clue) lines.push(out(""), out("✦ New clue found. Type quest to see your progress.", "ok"));
+      return { lines, changed: !!clue };
+    },
+
+    mkdir(args) {
+      const { flags, rest } = splitFlags(args, ["p"]);
+      if (!rest.length) return [err("mkdir: missing folder name. Example: mkdir photos")];
+      const lines = [];
+      for (const a of rest) {
+        try { this.fs.mkdir(a, { parents: flags.has("p") }); } catch (e) { lines.push(err("mkdir: " + e.message)); }
+      }
+      return { lines, changed: true };
+    },
+
+    touch(args) {
+      if (!args.length) return [err("touch: missing file name. Example: touch notes.txt")];
+      const lines = [];
+      for (const a of args) {
+        try { this.fs.touch(a); } catch (e) { lines.push(err("touch: " + e.message)); }
+      }
+      return { lines, changed: true };
+    },
+
+    echo(args) { return [out(args.join(" "))]; },
+
+    clear() { return { lines: [], clear: true }; },
+
+    history(args) {
+      if (args[0] === "-c") { this.history.clear(); return { lines: [out("History cleared.", "dim")], changed: true }; }
+      if (args.length) return [err("history: unknown option " + args[0] + " (only -c)")];
+      const w = String(this.history.items.length).length;
+      return this.history.items.map((c, i) => out(`${String(i + 1).padStart(w)}  ${c}`));
+    },
+
+    tree(args) {
+      const start = args[0] || ".";
+      const node = this.fs.getNode(start);
+      if (node.type !== "dir") return [out(start)];
+      const lines = [out(this.fs.normalize(start), "dir")];
+      const walk = (n, prefix) => {
+        const names = Object.keys(n.children).filter((x) => !x.startsWith(".")).sort();
+        names.forEach((name, i) => {
+          const child = n.children[name];
+          const last = i === names.length - 1;
+          const label = name + (child.type === "dir" ? "/" : "") + (child.locked ? " 🔒" : "");
+          lines.push(out(prefix + (last ? "└── " : "├── ") + label, child.type === "dir" ? "dir" : ""));
+          if (child.type === "dir" && !child.locked) walk(child, prefix + (last ? "    " : "│   "));
+        });
+      };
+      walk(node, "");
+      return lines;
+    },
+
+    rm(args) {
+      if (args.join(" ").replace(/\s+/g, " ") === "-rf /" || args.join(" ") === "-fr /") {
+        return [out("Absolutely not. The hotel has stood since 1899 and it will not fall to you.", "accent")];
+      }
+      const { flags, rest } = splitFlags(args, ["r", "f"]);
+      if (!rest.length) return [err("rm: missing file name")];
+      const lines = [];
+      for (const a of rest) {
+        try { this.fs.remove(a, { recursive: flags.has("r") }); } catch (e) { lines.push(err("rm: " + e.message)); }
+      }
+      return { lines, changed: true };
+    },
+
+    whoami() { return [out(this.state.solved ? "A former guest of room 313. The porter remembers you." : "guest — no room key yet. The night porter is watching.")]; },
+
+    date() {
+      const d = new Date();
+      const s = d.toDateString().replace(/\d{4}$/, "1926");
+      const t = d.toTimeString().slice(0, 5);
+      return [out(`${s} ${t}`), out("(The hotel clocks stopped in 1926. They still tell the right time, just the wrong year.)", "dim")];
+    },
+
+    theme(args) {
+      const name = (args[0] || "").toLowerCase();
+      if (!name) return [out("Themes: " + THEMES.join(", ") + ` (now: ${this.state.theme})`)];
+      if (!THEMES.includes(name)) return [err(`theme: unknown theme "${args[0]}". Try: ${THEMES.join(", ")}`)];
+      this.state.theme = name;
+      const msg = {
+        amber: "Amber phosphor, like 1986.",
+        green: "Green screen. Very serious. Very mainframe.",
+        cyber: "Neon in the rain. The hotel got a nightclub upgrade.",
+        grandma: "Big letters and a cup of tea. Take your time, dear.",
+      }[name];
+      return { lines: [out(msg, "ok")], theme: name, changed: true };
+    },
+
+    reset() {
+      const theme = this.state.theme;
+      this.fs = new VirtualFS(createWorld());
+      this.state = { theme, found: [], solved: false };
+      return { lines: [out("The hotel is as it was. Room 313 is locked again.", "ok")], changed: true };
+    },
+
+    quest() {
+      const lines = [
+        out("THE MYSTERY OF ROOM 313", "accent"),
+        out("October 1926. Miss E. Vance checked into room 313 and never checked out."),
+        out("Find out what happened, using only cd, ls and cat."),
+        out(""),
+      ];
+      let hintShown = false;
+      QUEST_STEPS.forEach(([key, text, hint]) => {
+        const done = this.state.found.includes(key) || (key === "checkout" && this.state.solved);
+        lines.push(out(`  [${done ? "x" : " "}] ${text}`, done ? "ok" : ""));
+        if (!done && !hintShown) { lines.push(out("      hint: " + hint, "dim")); hintShown = true; }
+      });
+      if (this.state.solved) lines.push(out(""), out("You solved it. Type reset to play again.", "ok"));
+      return lines;
+    },
+
+    unlock(args) {
+      if (args.length < 2) return [err("unlock: usage: unlock <room> <code>   (example: unlock room313 123)")];
+      let path = args[0];
+      if (!this.fs.exists(path) && this.fs.exists("/hotel/floor3/" + path)) path = "/hotel/floor3/" + path;
+      if (!this.fs.exists(path)) return [err(`unlock: ${args[0]}: No such door`)];
+      const r = this.fs.unlock(path, args[1]);
+      if (r === "not-locked") return [out(`${args[0]} is not locked.`, "dim")];
+      if (r === "wrong") return [err("unlock: the lock does not move. Wrong code."), out("  The porter's note said: read the recipe like a lock.", "dim")];
+      this.found("door");
+      return { lines: [out("*click* The door of room 313 swings open. Cold air smells of lemon cake.", "ok"), out(`Go in: cd ${this.fs.normalize(path)}`, "dim")], changed: true };
+    },
+
+    checkout() {
+      if (!this.state.found.includes("diary")) return [out("The porter looks up: \"Checking out? But you haven't even found your room yet.\"", "accent")];
+      if (this.state.solved) return [out("You already checked out. The porter waves from the window.", "dim")];
+      this.state.solved = true;
+      return {
+        slow: 260,
+        changed: true,
+        lines: [
+          out("The porter takes the brass key from your hand.", "accent"),
+          out("\"Room 313. Miss Vance. Finally.\" He writes a date in the guest book."),
+          out("The ink dries. Upstairs, a typewriter goes quiet."),
+          out(""),
+          out("   ╔══════════════════════════════════╗", "art"),
+          out("   ║   GUEST BOOK — CHECKED OUT        ║", "art"),
+          out("   ║   Miss E. Vance, room 313         ║", "art"),
+          out("   ║   and one very curious guest      ║", "art"),
+          out("   ╚══════════════════════════════════╝", "art"),
+          out(""),
+          out("THE END. Thank you for staying at the Grand Meridian.", "ok"),
+          out("(reset plays again · there are still two hidden files to find)", "dim"),
+        ],
+      };
+    },
+
+    fortune() { return [out("🔮 " + FORTUNES[Math.floor(Math.random() * FORTUNES.length)], "accent")]; },
+
+    cowsay(args) {
+      const text = args.join(" ") || "Moo? No. Flutter.";
+      const lines = wrap(text, 36);
+      const width = Math.max(...lines.map((l) => l.length));
+      const bubble = [" " + "_".repeat(width + 2)];
+      if (lines.length === 1) bubble.push(`< ${lines[0]} >`);
+      else lines.forEach((l, i) => {
+        const [a, b] = i === 0 ? ["/", "\\"] : i === lines.length - 1 ? ["\\", "/"] : ["|", "|"];
+        bubble.push(`${a} ${l.padEnd(width)} ${b}`);
+      });
+      bubble.push(" " + "-".repeat(width + 2));
+      const moth = [
+        "     \\",
+        "      \\   .-.       .-.",
+        "         (   `-._.-'   )",
+        "          `-.  (o)  .-'",
+        "          .-'  / \\  '-.",
+        "         (__.-'   '-.__)",
+      ];
+      return bubble.concat(moth).map((l) => out(l, "art"));
+    },
+
+    coffee() {
+      return {
+        slow: 140,
+        lines: [
+          out("Calling room service… ☎", "dim"),
+          out("        (  )   (   )  )", "art"),
+          out("         ) (   )  (  (", "art"),
+          out("         ( )  (    ) )", "art"),
+          out("        _____________", "art"),
+          out("       <_____________> ___", "art"),
+          out("       |             |/ _ \\", "art"),
+          out("       |   MERIDIAN  |  | |", "art"),
+          out("       |             |_| |", "art"),
+          out("    ___|             |\\___/", "art"),
+          out("   /    \\___________/    \\", "art"),
+          out("   \\_____________________/", "art"),
+          out("One black coffee, on the house. It has been brewing since 1926.", "ok"),
+        ],
+      };
+    },
+
+    hack() {
+      return {
+        slow: 180,
+        lines: [
+          out("> bypassing firewall ..........  [OK]", "ok"),
+          out("> decrypting guest ledger .....  [OK]", "ok"),
+          out("> downloading the internet ....  [43%]", "ok"),
+          out("> downloading the internet ....  [100%]", "ok"),
+          out("> ACCESS GRANTED", "accent"),
+          out(""),
+          out("You now control: the lost and found."),
+          out("  1 umbrella · 3 left gloves · 1 monocle · 1 very offended moth"),
+          out(""),
+          out("(Nothing was hacked. This terminal can't run real commands — on purpose.)", "dim"),
+        ],
+      };
+    },
+  };
+
+  function wrap(text, width) {
+    const words = text.split(/\s+/);
+    const lines = [];
+    let line = "";
+    for (const w of words) {
+      if ((line + " " + w).trim().length > width && line) { lines.push(line); line = w; }
+      else line = (line + " " + w).trim();
+    }
+    if (line) lines.push(line);
+    return lines.map((l) => (l.length > width ? l.slice(0, width) : l));
+  }
+
+  const api = { Shell, History, THEMES };
+  if (isNode) module.exports = api;
+  else root.Meridian = api;
+})(this);
