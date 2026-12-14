@@ -1,0 +1,60 @@
+# MERIDIAN-26 — a terminal in the browser
+
+The booking computer of the **Grand Meridian Hotel**, closed since 1926.
+A terminal with a virtual file system, four themes and a small detective quest:
+*Miss E. Vance checked into room 313 and never checked out.*
+
+> Everything is pretend: folders and files are a JavaScript object in this browser tab.
+> The page never runs a real command and has no server.
+
+## Run it
+
+* Double-click `index.html`, or
+* open the folder in VS Code and use **Live Server**, or
+* publish the folder on GitHub Pages / Vercel (it is a static site).
+
+Run the tests (Node 18+, no packages to install):
+
+```bash
+npm test
+```
+
+## What you can type
+
+| Level 1 | | More | |
+|---|---|---|---|
+| `help [cmd]` | list commands | `tree [path]` | draw folders |
+| `ls [-a] [path]` | list a folder (`-a` hidden files) | `rm [-r] path` | delete |
+| `cd [path]` | `..`, `~`, `-`, absolute or relative | `theme amber\|green\|cyber\|grandma` | look |
+| `pwd` | where am I | `whoami`, `date` | the hotel's answers |
+| `cat file...` | print files | `reset` | restore the hotel |
+| `mkdir [-p] dir` | new folder | `quest` | the story and a hint |
+| `touch file` | new empty file | `unlock room code` | open a door |
+| `echo text [> f \| >> f]` | print or write to a file | `fortune`, `cowsay`, `coffee`, `hack` | fun |
+| `clear` | clear (also Ctrl+L) | | |
+| `history [-c]` | your commands | | |
+
+Keys: **↑ / ↓** history (the half-typed line comes back), **Tab** completes commands and paths,
+**Ctrl+L** clears, **Ctrl+C** cancels the line. `"quotes"` keep spaces: `touch "my notes.txt"`.
+
+There are hidden files and a few secret commands. `ls -a` is your friend.
+
+## How it is built
+
+| File | Job |
+|---|---|
+| `design.md` | written first: commands, file system, parsing rules, quest |
+| `js/parser.js` | text → command name, arguments, redirect (quotes, escapes, errors) |
+| `js/fs.js` | the virtual file system: paths, folders, files, locked rooms |
+| `js/world.js` | the hotel: starting folders and texts |
+| `js/commands.js` | the commands, history rules, Tab completion |
+| `js/terminal.js` | the page: keys, printing with `textContent`, boot animation, saving |
+| `tests/` | 42 tests with Node's built-in test runner |
+| `prompts/` | the prompt log, step by step |
+| `docs/traps.md` | the usual AI mistakes (XSS, paths, parsing, history) and how they are handled |
+
+## Security
+
+* No server, no `eval`, no `innerHTML`: output is always text, so `echo <script>alert(1)</script>`
+  shows the characters and runs nothing.
+* See `docs/traps.md` for why a web page that runs *real* commands is a security hole.
