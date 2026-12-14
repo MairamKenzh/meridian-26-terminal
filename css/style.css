@@ -137,6 +137,7 @@ body {
   background: repeating-linear-gradient(0deg, var(--scan) 0 1px, transparent 1px 3px), var(--bg);
   border-radius: calc(var(--radius) - 8px);
   font-family: var(--font); font-size: var(--size); line-height: var(--line);
+  font-variant-ligatures: none; /* "fl" in VT323 is one glyph: it would shift ASCII art (map) by a column */
   text-shadow: var(--glow);
   box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .5), inset 0 0 90px var(--vignette);
   cursor: text;

@@ -99,7 +99,7 @@ original hotel.
 
 | Command | What it does |
 |---|---|
-| `help [command]` | list of commands, or details for one |
+| `help [group\|command]` | `help`: the groups and their command names; `help files`: one group in detail; `help grep`: one command |
 | `ls [-a] [path]` | list a folder; folders end with `/`; `-a` shows hidden `.files` |
 | `cd [path]` | change folder; `cd` alone → `~`; `cd -` → previous folder |
 | `pwd` | print current folder |
@@ -110,9 +110,102 @@ original hotel.
 | `clear` | clear the screen (also Ctrl+L) |
 | `history [-c]` | numbered history; `-c` clears it |
 
-### Extra
+### Groups
 
-`tree [path]`, `rm [-r] path`, `whoami`, `date`, `theme [name]`, `reset`.
+Every command is a function in `Shell.prototype.commands` and has a line in `HELP`
+(`js/commands.js`). `HELP_GROUPS` puts them in groups; `help` and the Commands panel
+both read it, so they always match. Secret commands are not in `HELP`.
+
+| Group (`help <key>`) | Commands |
+|---|---|
+| Level 1 (`basics`) | the table above |
+| Files (`files`) | `tree`, `cp`, `mv`, `rm`, `rmdir`, `find`, `grep`, `head`, `tail`, `wc`, `sort`, `uniq`, `man` |
+| Tools (`tools`) | `calc`, `dice`, `rev`, `banner`, `cal`, `date`, `uptime`, `uname`, `whoami`, `theme`, `reset` |
+| Hotel (`fun`) | `quest`, `unlock`, `map`, `joke`, `fortune`, `weather`, `elevator`, `roomservice`, `radio`, `postcard`, `tip`, `cowsay`, `coffee`, `hack` |
+| Effects (`effects`) | `matrix`, `rain`, `sound`, `crt` |
+| Games (`games`) | `guess`, `rps`, `hangman` |
+
+### Files
+
+| Command | What it does |
+|---|---|
+| `grep [-i] word file...` | lines that contain the word, as `N: line` (`file:N:` with several files); `-i` ignores case |
+| `head / tail [-n N] file...` | first / last N lines (10 by default); also `-nN`; a bad N is an error |
+| `wc file...` | lines, words, characters (and a total for several files) |
+| `cp from to` | copy a file; if `to` is a folder, into it. Folders can't be copied; a copy onto itself is an error |
+| `mv from to` | move or rename a file or folder; never into itself; `~`, `/` and the folder you are in can't be moved |
+| `find [path] name` | every file and folder below `path` whose name contains `name` (any case) |
+| `rmdir folder...` | remove only an empty folder (otherwise: use `rm -r`) |
+| `sort [-r] file`, `uniq file` | lines A-Z (or Z-A); `uniq` removes repeats that stand next to each other, like the real one |
+| `man command` | the same as `help command` |
+
+`find` skips hidden files (like `ls` without `-a`) and does not look inside locked rooms,
+so it can't spoil the quest. `cp`, `mv` and `find` stop at a locked door like `cd` does.
+
+### Tools
+
+| Command | What it does |
+|---|---|
+| `calc expression` | numbers, `+ - * / %`, brackets, minus signs; see below |
+| `dice [N]` | roll 1–20 dice: `⚃ ⚀  4 + 1 = 5` |
+| `rev text` | text backwards (`Array.from`, so an emoji stays whole) |
+| `banner text` | 5-row ASCII letters; only A-Z, 0-9 and spaces, at most 12 characters |
+| `cal` | October 1926; the weekday of the 1st comes from `Date`, the 13th is highlighted |
+| `uptime`, `uname [-a]` | `up 36,525 days…`, `MERIDIAN-26 OS 1.26 (steam-powered)` |
+
+**How `calc` works without `eval`.** `eval("2+3")` would run *any* JavaScript, so
+`calc alert(1)` would run code. Instead `calc` has its own small parser:
+
+1. **Tokenizer**: the text becomes a list of tokens: numbers and `+ - * / % ( )`.
+   Any other character is an error at once (`unexpected "a" at position 1`), so
+   `alert(1)` is never even read to the end.
+2. **Recursive descent**: one function per priority level.
+   `expr` handles `+ -` and calls `term`; `term` handles `* / %` and calls `unary`;
+   `unary` handles signs (`-5`); `primary` is a number or `( expr )`.
+   Since `expr` asks `term` for its parts, `2+3*4` becomes `2+(3*4)` = 14.
+3. **Errors**: division or `%` by zero, a missing or extra bracket, a missing number,
+   two numbers without an operator, more than 50 brackets inside each other (so a huge
+   input can't overflow the stack), a result too big to show.
+4. `0.1 + 0.2` is shown as `0.3` (12 significant digits).
+
+### Hotel
+
+| Command | What it does |
+|---|---|
+| `map` | ASCII floors (floor3, lobby, kitchen, basement); shows if room 313 is locked and `◄ you are here` |
+| `joke` | 13 bad jokes (hotel, programmers, moths), never the same one twice in a row |
+| `weather` | always fog, October 1926 |
+| `elevator` | never arrives; a counter in `state` gives the next excuse each time |
+| `roomservice [dish]` | the menu; with a dish, an order and a funny answer |
+| `radio` | invented 1926 news bulletins, one after another |
+| `postcard text` | saves `~/postcards/postcard-N.txt` (max 500 characters) |
+| `tip` | the count is kept in `state`; the 5th tip writes the hidden file `/hotel/lobby/.bellhop_whisper`, which tells the secret `elevator please` |
+
+### Effects
+
+The command only returns `{ effect: { name, ms, hint, fallback } }`; `js/terminal.js` draws it.
+
+| Command | What it does |
+|---|---|
+| `matrix` | falling letters on a `<canvas>` over the screen for 6 s, in the theme's `--fg` / `--accent` / `--bg` |
+| `rain` | slanted rain drops over the text for 6 s |
+| `sound on\|off` | typewriter clicks while typing and a bell on Enter, made with the Web Audio API (a short burst of noise through a band-pass filter), no sound files; off by default |
+| `crt on\|off` | the flicker and stripes of the screen (`[data-crt="off"]` in CSS) |
+
+Any key or click stops an effect. The key is caught first (capture phase), so it is not
+typed, and Enter does not run anything. With `prefers-reduced-motion` the page prints the
+`fallback` line instead of animating. `sound` and `crt` are kept in `state` and survive `reset`.
+
+### Games
+
+| Command | How to play |
+|---|---|
+| `guess` / `guess N` / `guess new` | a number from 1 to 100; the answer is "Higher!" or "Lower!" and the number of tries; best score kept |
+| `rps rock\|paper\|scissors` | against the porter; Russian words work too (`камень`, `ножницы`, `бумага`); score kept |
+| `hangman` / `hangman e` / `hangman word` / `hangman new` | hotel words, 6 misses, a letter tried twice costs nothing |
+
+The games keep their state in `this.state` (saved to `localStorage` with the shell),
+so a game survives a page reload. `reset` ends the games but keeps the theme, sound and crt.
 
 ### Level 2 — personality
 
@@ -167,4 +260,7 @@ Node's built-in test runner, no packages:
 * `fs.test.js` — `..` above root, `cd` into a file, missing files, `mkdir -p`,
   locked rooms, hidden files.
 * `commands.test.js` — every level-1 command, XSS text stays text, history rules,
-  echo redirects, the full quest.
+  echo redirects, the full quest; at least one test for every command in every group
+  (`calc`: priority, brackets, division by zero, `2+abc`, `alert(1)` stays an error,
+  and no `eval` / `new Function` anywhere in `js/`); every `HELP` command run with no
+  arguments and with rubbish arguments prints no `undefined` and does not crash.
