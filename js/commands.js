@@ -92,6 +92,15 @@
     cal: ["cal", "The calendar of October 1926. One day is marked."],
     uptime: ["uptime", "How long the hotel computer has been running."],
     uname: ["uname [-a]", "The name of the system. -a: everything about it."],
+    // the hotel's character
+    joke: ["joke", "A bad joke about the hotel, programmers or moths."],
+    weather: ["weather", "The weather outside the window."],
+    elevator: ["elevator", "Call the elevator."],
+    roomservice: ["roomservice [dish]", "The menu. With a dish: order it."],
+    map: ["map", "A map of the hotel floors, and where you are."],
+    radio: ["radio", "The evening news from the old wireless set."],
+    postcard: ["postcard text", "Write a postcard. It is saved in ~/postcards/."],
+    tip: ["tip", "Tip the bellhop. He remembers generous guests."],
   };
   // The same groups feed the help command and the Commands panel on the page,
   // so the two lists can never disagree. Secret commands are not in HELP on purpose.
@@ -100,8 +109,75 @@
     { key: "basics", title: "Level 1", names: ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"] },
     { key: "files", title: "Files", names: ["tree", "cp", "mv", "rm", "rmdir", "find", "grep", "head", "tail", "wc", "sort", "uniq", "man"] },
     { key: "tools", title: "Tools", names: ["calc", "dice", "rev", "banner", "cal", "date", "uptime", "uname", "whoami", "theme", "reset"] },
-    { key: "fun", title: "Hotel", names: ["quest", "unlock", "fortune", "cowsay", "coffee", "hack"] },
+    { key: "fun", title: "Hotel", names: ["quest", "unlock", "map", "joke", "fortune", "weather", "elevator", "roomservice", "radio", "postcard", "tip", "cowsay", "coffee", "hack"] },
   ];
+
+  const JOKES = [
+    "Why did the moth check into the Grand Meridian? It heard the lamps were included.",
+    "A programmer walks into the hotel bar. Orders 1 beer. Orders 0 beers. Orders -1 beers. Orders a lizard. The barman has seen worse since 1926.",
+    "Why is room 404 always empty? Nobody can find it.",
+    "The porter told me a joke about the elevator. I'm still waiting for it to arrive.",
+    "How many programmers does it take to change the lobby light bulb? None. That's a hardware problem. The moths filed a complaint anyway.",
+    "Two moths in a lamp. One says: \"Bit warm in here.\" The other: \"Don't look at the light, Gerald.\"",
+    "There are 10 kinds of guests: those who understand binary, and those who asked for room 2.",
+    "A guest asked for a room with a view. The porter gave him a window into the boiler room. Technically, a view.",
+    "Why did the developer refuse room 101? He asked for a room without bugs. The hotel only had moths.",
+    "\"Waiter, there's a fly in my soup!\" \"That's not a fly, sir. That's a moth. He's a regular.\"",
+    "What's a moth's favourite tech stack? LAMP. Specifically, the one in the lobby.",
+    "Why did the ghost fail the job interview? He had no body of work.",
+    "A programmer's partner says: \"Buy bread, and if they have eggs, get twelve.\" He came back with twelve loaves. The hotel kitchen still uses them.",
+  ];
+  const WEATHER = [
+    "Visibility: one lamp post. Maybe half.",
+    "The fog has checked in and asked for a late checkout.",
+    "Temperature: 9 °C. Feels like: 1926.",
+    "Wind: none. The fog is not going anywhere.",
+    "Forecast for tomorrow: fog, with a chance of more fog.",
+    "A seagull flies into the fog. It does not come out.",
+  ];
+  const ELEVATOR = [
+    "The elevator is on floor 3. It has been on floor 3 since 1926.",
+    "A sign appears: OUT OF ORDER. It was always there. You just noticed it.",
+    "The elevator is coming. It is just taking the stairs.",
+    "The operator is on his lunch break. It started in 1926.",
+    "Somewhere above, a cable sighs. The elevator decides not to.",
+    "The button lights up, thinks about it, and goes dark again.",
+    "The elevator only comes for guests with a reservation. Do you have one?",
+    "It's here! ...no. That was the boiler.",
+  ];
+  const MENU = {
+    soup: ["Cream of mushroom soup", "15¢", "The soup arrives cold. The chef says it was hot in 1926."],
+    duck: ["Roast duck with cherries", "60¢", "The duck refuses to be roasted. It has been a guest here since 1924."],
+    cake: ["The porter's lemon cake", "10¢", "The porter brings it himself. \"Good, isn't it? I keep the recipe in the kitchen.\""],
+    tea: ["Pot of tea", "5¢", "Tea for one. A second cup appears. Nobody ordered it. It's still warm."],
+    oysters: ["A dozen oysters", "80¢", "Oysters are out of season. They have been out of season since 1926."],
+    toast: ["Buttered toast", "3¢", "Toast, burnt exactly the way the hotel has always burnt it."],
+  };
+  const RADIO = [
+    "The new transatlantic telephone works splendidly. Both callers report they could not hear a thing.",
+    "A dance called the \"Meridian Shuffle\" is sweeping the city. Doctors advise against it after supper.",
+    "The city council promises the fog will lift by Thursday. It did not say which Thursday.",
+    "A gentleman in the north has built a machine that \"thinks\". So far it mostly thinks about tea.",
+    "Cricket: the match was stopped for rain, then for fog, then for an argument about the rain.",
+    "Fashion: hats are getting smaller. Experts expect them to vanish entirely by 1950.",
+    "An airship flew over the Grand Meridian today. The porter waved. The airship did not wave back.",
+    "Science: a professor says one day every home will have a wireless set. Everyone laughed. You are listening to one.",
+  ];
+  const TIPS = [
+    "The bellhop bows. \"Thank you kindly.\"",
+    "He pockets the coin and polishes a brass button with it.",
+    "He looks left, then right. \"You are very generous.\"",
+    "He leans closer. \"One more, and I'll tell you something nobody knows.\"",
+  ];
+  const BELLHOP_SECRET =
+`The secret of the Grand Meridian, as told by the bellhop:
+
+  The elevator DOES come. It just never comes for people
+  who forget the magic word.
+
+  Try:  elevator please
+
+(And don't tell the porter I told you.)`;
 
   const QUEST_STEPS = [
     ["guest", "Read the hotel guest book (it's in the lobby).", "Try: cat /hotel/lobby/guestbook.txt"],
@@ -433,6 +509,137 @@
     uname(args) {
       if (args.length && !(args.length === 1 && args[0] === "-a")) return [err("uname: only -a is known here")];
       return [out(args[0] === "-a" ? "MERIDIAN-26 OS 1.26 (steam-powered) reception-tty1 brass-valves 640K Grand-Meridian-Hotel" : "MERIDIAN-26 OS 1.26 (steam-powered)")];
+    },
+
+    /* ---------- the hotel's character ---------- */
+    joke() {
+      // never the same joke twice in a row
+      let i = Math.floor(Math.random() * JOKES.length);
+      if (i === this.state.lastJoke) i = (i + 1) % JOKES.length;
+      this.state.lastJoke = i;
+      return { lines: [out("🎭 " + JOKES[i], "accent")], changed: true };
+    },
+
+    weather() {
+      return [
+        out("   ~   ~   ~   ~   ~   ~", "art"),
+        out(" ~   ~   ~   ~   ~   ~   ~", "art"),
+        out("WEATHER · Grand Meridian · October 1926", "dim"),
+        out("Fog. " + WEATHER[Math.floor(Math.random() * WEATHER.length)]),
+      ];
+    },
+
+    elevator(args) {
+      if (args.length === 1 && args[0].toLowerCase() === "please") {
+        if ((this.state.tips || 0) >= 5) {
+          return {
+            slow: 300,
+            lines: [
+              out("*ding*", "accent"),
+              out("The doors open. The bellhop is inside, grinning. \"Going down?\""),
+              out("The elevator sinks past the basement, to a floor that is not on any map:"),
+              out("a tiny room with a jar of biscuits and a note: \"Thank you for the tips. — the staff\"", "ok"),
+              out("(Then it brings you back up. The biscuits come with you.)", "dim"),
+            ],
+          };
+        }
+        return [out("You say please. The elevator does not know you well enough yet.", "dim")];
+      }
+      if (args.length) return [err("elevator: just press the button (no arguments)")];
+      const i = this.state.elevator || 0;  // a counter, so each call gives the next excuse
+      this.state.elevator = i + 1;
+      return { lines: [out("🛎  You press the button. Nothing happens.", "dim"), out(ELEVATOR[i % ELEVATOR.length])], changed: true };
+    },
+
+    roomservice(args) {
+      if (!args.length) {
+        const lines = [out("ROOM SERVICE · prices of 1926", "accent")];
+        for (const [key, [name, price]] of Object.entries(MENU)) lines.push(out(`  ${key.padEnd(8)} ${name.padEnd(26, ".")} ${price}`));
+        lines.push(out(""), out("Order with: roomservice <dish>   (example: roomservice tea)", "dim"));
+        return lines;
+      }
+      const want = args.join(" ").toLowerCase();
+      const key = Object.keys(MENU).find((k) => k === want || MENU[k][0].toLowerCase() === want);
+      if (!key) return [err(`roomservice: the kitchen does not make "${args.join(" ")}". Dishes: ${Object.keys(MENU).join(", ")}`)];
+      return [out(`☎  One ${MENU[key][0].toLowerCase()}, room 0, coming up.`, "dim"), out(MENU[key][2], "accent")];
+    },
+
+    map() {
+      const W = 24;
+      const cwd = this.fs.cwd;
+      const at = (dir) => cwd === dir || cwd.startsWith(dir + "/");
+      const room313 = this.fs.exists("/hotel/floor3/room313")
+        ? (this.fs.getNode("/hotel/floor3/room313", { allowLockedTarget: true }).locked ? "313 locked" : "313 open")
+        : "313 ???";
+      const here = "  ◄ you are here";
+      const row = (text, mark) => out(" |" + text.padEnd(W) + "|" + (mark ? here : ""), mark ? "accent" : "art");
+      const lines = [
+        out(" ." + "-".repeat(W) + ".", "art"),
+        out(" |" + "GRAND MERIDIAN HOTEL".padStart(22).padEnd(W) + "|", "art"),
+        out(" |" + "=".repeat(W) + "|", "art"),
+        row(" floor3", at("/hotel/floor3")),
+        row("  311  312  " + room313),
+        out(" |" + "-".repeat(W) + "|", "art"),
+        row(" floor 2 · closed"),
+        out(" |" + "-".repeat(W) + "|", "art"),
+        row(" lobby      | kitchen", at("/hotel/lobby") || at("/hotel/kitchen")),
+        out(" |" + "-".repeat(W) + "|", "art"),
+        row(" basement · boiler", at("/hotel/basement")),
+        out(" '" + "-".repeat(W) + "'", "art"),
+      ];
+      if (!at("/hotel")) lines.push(out(`You are not in the hotel, you are in ${cwd}. To go in: cd /hotel`, "dim"));
+      else if (cwd === "/hotel") lines.push(out("You are standing at the front door. (cd lobby)", "dim"));
+      return lines;
+    },
+
+    radio() {
+      const i = this.state.radio || 0;
+      this.state.radio = i + 1;
+      return {
+        slow: 200,
+        changed: true,
+        lines: [
+          out("📻 *crackle* … MERIDIAN WIRELESS, the evening bulletin …", "dim"),
+          out(RADIO[i % RADIO.length], "accent"),
+          out("*static*", "dim"),
+        ],
+      };
+    },
+
+    postcard(args) {
+      const text = args.join(" ").trim();
+      if (!text) return [err("postcard: what do you want to write? Example: postcard \"Dear Mum, the fog is lovely.\"")];
+      if (text.length > 500) return [err(`postcard: too long for a postcard (${text.length} characters, max 500)`)];
+      this.fs.mkdir("~/postcards", { parents: true });
+      let n = 1;
+      while (this.fs.exists(`~/postcards/postcard-${n}.txt`)) n++;
+      const name = `~/postcards/postcard-${n}.txt`;
+      this.fs.write(name, [
+        "POSTCARD · Grand Meridian Hotel · October 1926",
+        "-".repeat(46),
+        "",
+        text,
+        "",
+        "Wish you were here. (Or that I were not.)",
+        "",
+      ].join("\n"));
+      return { lines: [out(`✉  Postcard saved: ${name}`, "ok"), out(`Read it: cat ${name}`, "dim")], changed: true };
+    },
+
+    tip(args) {
+      if (args.length) return [err("tip: just tip (no arguments). The bellhop takes whatever you give.")];
+      const n = (this.state.tips || 0) + 1;
+      this.state.tips = n;
+      const lines = [out(`🪙 You tip the bellhop. (tips so far: ${n})`, "dim")];
+      if (n < 5) lines.push(out(TIPS[n - 1]));
+      else if (n === 5) {
+        // the secret: a new hidden file (in the lobby; at home if the lobby was deleted)
+        let where = "/hotel/lobby/.bellhop_whisper";
+        try { this.fs.write(where, BELLHOP_SECRET + "\n"); } catch (e) { where = "~/.bellhop_whisper"; this.fs.write(where, BELLHOP_SECRET + "\n"); }
+        lines.push(out("He whispers: \"I left you a note. It's hidden, like all the good things here.\"", "accent"),
+          out(`(A new hidden file appeared: ${where}. Try ls -a.)`, "ok"));
+      } else lines.push(out("He smiles. \"I already told you everything. Did you read my note?\""));
+      return { lines, changed: true };
     },
 
     ls(args) {

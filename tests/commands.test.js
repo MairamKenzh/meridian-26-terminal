@@ -443,3 +443,98 @@ test("uptime and uname", () => {
   assert.match(run(sh, "uname -a"), /^MERIDIAN-26 OS 1\.26 \(steam-powered\) reception-tty1/);
   assert.match(run(sh, "uname -x"), /only -a/);
 });
+/* ---------- group 3: the hotel's character ---------- */
+const withRandom = (value, fn) => { const saved = Math.random; Math.random = () => value; try { return fn(); } finally { Math.random = saved; } };
+
+test("joke: at least 10 jokes, never the same one twice in a row", () => {
+  const sh = new Shell();
+  const seen = new Set();
+  for (let k = 0; k < 13; k++) seen.add(withRandom(k / 13 + 0.001, () => run(sh, "joke")));
+  assert.ok(seen.size >= 10, "jokes: " + seen.size);
+  const a = withRandom(0, () => run(sh, "joke"));
+  const b = withRandom(0, () => run(sh, "joke"));   // same random number → still a different joke
+  assert.notEqual(a, b);
+  assert.match([...seen].join("\n"), /moth/i);
+  assert.match([...seen].join("\n"), /programmer/i);
+});
+
+test("weather is always fog, in 1926", () => {
+  const sh = new Shell();
+  for (const r of [0, 0.5, 0.99]) {
+    const t = withRandom(r, () => run(sh, "weather"));
+    assert.match(t, /^Fog\. /m);
+    assert.match(t, /1926/);
+  }
+});
+
+test("elevator: a new excuse every time, and it never arrives", () => {
+  const sh = new Shell();
+  const excuses = Array.from({ length: 8 }, () => run(sh, "elevator"));
+  assert.equal(new Set(excuses).size, 8);
+  for (let k = 1; k < excuses.length; k++) assert.notEqual(excuses[k], excuses[k - 1]);
+  assert.ok(excuses.every((e) => /Nothing happens/.test(e)));
+  assert.match(run(sh, "elevator up"), /no arguments/);
+  assert.match(run(sh, "elevator please"), /does not know you well enough/);
+});
+
+test("roomservice: the menu, an order with a funny answer, unknown dish", () => {
+  const sh = new Shell();
+  const menu = run(sh, "roomservice");
+  assert.match(menu, /ROOM SERVICE/);
+  assert.match(menu, /tea .*Pot of tea\.+ 5¢/);
+  assert.match(run(sh, "roomservice tea"), /One pot of tea[\s\S]*second cup appears/);
+  assert.match(run(sh, "roomservice TEA"), /second cup/);
+  assert.match(run(sh, 'roomservice "pot of tea"'), /second cup/);
+  assert.match(run(sh, "roomservice pizza"), /does not make "pizza"\. Dishes: soup, duck/);
+});
+
+test("map shows the floors, the lock of room 313 and where you are", () => {
+  const sh = new Shell();
+  const home = run(sh, "map");
+  for (const floor of ["floor3", "lobby", "kitchen", "basement"]) assert.match(home, new RegExp(floor));
+  assert.match(home, /313 locked/);
+  assert.match(home, /not in the hotel, you are in \/home\/guest/);
+  const rows = sh.run("map").lines.filter((l) => l.text.startsWith(" |"));
+  assert.ok(rows.length >= 8 && rows.every((l) => l.text.lastIndexOf("|") === 26), "the right wall is straight");
+  run(sh, "cd /hotel/kitchen");
+  assert.match(run(sh, "map"), /lobby {6}\| kitchen.*◄ you are here/);
+  run(sh, "unlock room313 472");
+  assert.match(run(sh, "map"), /313 open/);
+});
+
+test("radio plays a new 1926 bulletin each time", () => {
+  const sh = new Shell();
+  const a = run(sh, "radio");
+  const b = run(sh, "radio");
+  assert.match(a, /MERIDIAN WIRELESS/);
+  assert.notEqual(a, b);
+  assert.equal(sh.state.radio, 2);   // the counter is in state, so it is saved
+});
+
+test("postcard saves a file in ~/postcards, numbered", () => {
+  const sh = new Shell();
+  assert.match(run(sh, 'postcard "Dear Mum, the fog is lovely."'), /saved: ~\/postcards\/postcard-1\.txt/);
+  assert.match(sh.fs.read("~/postcards/postcard-1.txt"), /Dear Mum, the fog is lovely\./);
+  run(sh, "postcard second one");
+  assert.match(sh.fs.read("~/postcards/postcard-2.txt"), /second one/);
+  assert.match(run(sh, "postcard"), /what do you want to write/);
+  assert.match(run(sh, "postcard " + "x".repeat(501)), /max 500/);
+  assert.match(run(sh, "postcard <script>alert(1)</script>"), /postcard-3/);
+  assert.match(sh.fs.read("~/postcards/postcard-3.txt"), /<script>alert\(1\)<\/script>/); // kept as text
+});
+
+test("tip: the count is saved; after 5 tips the bellhop leaves a hidden file", () => {
+  const sh = new Shell();
+  for (let k = 1; k <= 4; k++) assert.match(run(sh, "tip"), new RegExp("tips so far: " + k));
+  assert.ok(!sh.fs.exists("/hotel/lobby/.bellhop_whisper"));
+  assert.match(run(sh, "tip"), /new hidden file appeared: \/hotel\/lobby\/\.bellhop_whisper/);
+  assert.doesNotMatch(run(sh, "ls /hotel/lobby"), /bellhop/);
+  assert.match(run(sh, "ls -a /hotel/lobby"), /\.bellhop_whisper/);
+  assert.match(run(sh, "cat /hotel/lobby/.bellhop_whisper"), /elevator please/);
+  assert.match(run(sh, "tip"), /already told you everything/);
+  assert.match(run(sh, "elevator please"), /Going down\?/);
+  // the count survives a page reload (state goes to localStorage with the shell)
+  const again = new Shell(JSON.parse(JSON.stringify(sh)));
+  assert.equal(again.state.tips, 6);
+  assert.match(run(sh, "tip 5"), /no arguments/);
+});
