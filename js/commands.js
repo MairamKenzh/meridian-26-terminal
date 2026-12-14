@@ -101,6 +101,11 @@
     radio: ["radio", "The evening news from the old wireless set."],
     postcard: ["postcard text", "Write a postcard. It is saved in ~/postcards/."],
     tip: ["tip", "Tip the bellhop. He remembers generous guests."],
+    // effects (the page draws them; any key or click stops them)
+    matrix: ["matrix", "Digital rain on the screen for 6 seconds."],
+    rain: ["rain", "Rain on the hotel windows for 6 seconds."],
+    sound: ["sound [on|off]", "Typewriter clicks while you type. Off at first."],
+    crt: ["crt [on|off]", "Turn the old screen's flicker and stripes on or off."],
   };
   // The same groups feed the help command and the Commands panel on the page,
   // so the two lists can never disagree. Secret commands are not in HELP on purpose.
@@ -110,6 +115,7 @@
     { key: "files", title: "Files", names: ["tree", "cp", "mv", "rm", "rmdir", "find", "grep", "head", "tail", "wc", "sort", "uniq", "man"] },
     { key: "tools", title: "Tools", names: ["calc", "dice", "rev", "banner", "cal", "date", "uptime", "uname", "whoami", "theme", "reset"] },
     { key: "fun", title: "Hotel", names: ["quest", "unlock", "map", "joke", "fortune", "weather", "elevator", "roomservice", "radio", "postcard", "tip", "cowsay", "coffee", "hack"] },
+    { key: "effects", title: "Effects", names: ["matrix", "rain", "sound", "crt"] },
   ];
 
   const JOKES = [
@@ -266,7 +272,9 @@
       if (name === "exit" || name === "logout") return [out("You can't leave. You haven't checked out. (Type quest.)", "accent")];
       if (name === "hello" || name === "hi") return [out("Good evening. The porter nods at you.", "accent")];
       if (name === "bellhop") return [out("🛎  Ding! Nobody comes. Somewhere upstairs a door closes.", "accent")];
-      const close = Object.keys(this.commands).find((c) => levenshtein(c, name) === 1);
+      // in the order of help (Level 1 first), so "cst" suggests cat, not crt
+      const order = [...new Set(HELP_GROUPS.flatMap((g) => g.names).concat(Object.keys(HELP)))];
+      const close = order.find((c) => levenshtein(c, name) === 1);
       return [err(`${name}: command not found.` + (close ? ` Did you mean "${close}"?` : " Type help."))];
     }
 
@@ -642,6 +650,29 @@
       return { lines, changed: true };
     },
 
+    /* ---------- effects: the command only describes the effect, js/terminal.js draws it ---------- */
+    matrix(args) {
+      if (args.length) return [err("matrix: no arguments needed")];
+      return { lines: [], effect: { name: "matrix", ms: 6000, hint: "Wake up, guest… (any key or click stops it)", fallback: "(Green numbers fall behind your eyelids. Animations are off on this device.)" } };
+    },
+
+    rain(args) {
+      if (args.length) return [err("rain: no arguments needed")];
+      return { lines: [], effect: { name: "rain", ms: 6000, hint: "It starts to rain on the hotel windows… (any key or click stops it)", fallback: "(Rain taps on the windows of the Grand Meridian. Animations are off on this device.)" } };
+    },
+
+    sound(args) { return onOff.call(this, "sound", args, {
+      on: "Clack, clack. The typewriter wakes up. (sound off to stop)",
+      off: "The typewriter goes quiet.",
+      status: (on) => `Typewriter sound is ${on ? "on" : "off"}. Use: sound on | sound off`,
+    }); },
+
+    crt(args) { return onOff.call(this, "crt", args, {
+      on: "The old tube warms up: stripes and flicker are back.",
+      off: "Flicker and stripes off. A calm, flat screen.",
+      status: (on) => `CRT effect is ${on ? "on" : "off"}. Use: crt on | crt off`,
+    }); },
+
     ls(args) {
       const { flags, rest } = splitFlags(args, ["a", "l"]);
       const targets = rest.length ? rest : ["."];
@@ -779,9 +810,12 @@
     },
 
     reset() {
-      const theme = this.state.theme;
+      // the hotel and the games start again; the look and sound settings stay
+      const { theme, sound, crt } = this.state;
       this.fs = new VirtualFS(createWorld());
       this.state = { theme, found: [], solved: false };
+      if (sound !== undefined) this.state.sound = sound;
+      if (crt !== undefined) this.state.crt = crt;
       return { lines: [out("The hotel is as it was. Room 313 is locked again.", "ok")], changed: true };
     },
 
@@ -1005,6 +1039,17 @@
     6: " ### |#    |#### |#   #| ### ", 7: "#####|    #|   # |  #  |  #  ", 8: " ### |#   #| ### |#   #| ### ",
     9: " ### |#   #| ####|    #| ### ", " ": "   |   |   |   |   ",
   }).forEach(([ch, rows]) => { BIG[ch] = rows.split("|"); });
+
+  // sound / crt: a setting that is on or off, kept in state (saved with the shell)
+  const SETTING_DEFAULTS = { sound: false, crt: true };
+  function onOff(name, args, text) {
+    const now = this.state[name] === undefined ? SETTING_DEFAULTS[name] : this.state[name];
+    if (!args.length) return [out(text.status(now))];
+    const word = args.length === 1 ? args[0].toLowerCase() : "";
+    if (word !== "on" && word !== "off") return [err(`${name}: use ${name} on or ${name} off`)];
+    this.state[name] = word === "on";
+    return { lines: [out(text[word], "ok")], changed: true };
+  }
 
   // The lines of a file's text; a final newline does not make an extra empty line
   function textLines(text) {

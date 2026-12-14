@@ -538,3 +538,43 @@ test("tip: the count is saved; after 5 tips the bellhop leaves a hidden file", (
   assert.equal(again.state.tips, 6);
   assert.match(run(sh, "tip 5"), /no arguments/);
 });
+/* ---------- group 4: effects (the page draws them; the shell only describes them) ---------- */
+test("matrix and rain return an effect for the page, with a text fallback", () => {
+  const sh = new Shell();
+  for (const name of ["matrix", "rain"]) {
+    const r = sh.run(name);
+    assert.equal(r.effect.name, name);
+    assert.equal(r.effect.ms, 6000);
+    assert.match(r.effect.hint, /any key or click stops it/);
+    assert.match(r.effect.fallback, /Animations are off/);     // one line for prefers-reduced-motion
+    assert.deepEqual(r.lines, []);
+    assert.match(run(sh, name + " now"), /no arguments/);
+  }
+});
+
+test("sound: off at first, on/off is saved in state, wrong words are errors", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "sound"), /sound is off/);
+  assert.match(run(sh, "sound on"), /typewriter wakes up/);
+  assert.equal(sh.state.sound, true);
+  assert.match(run(sh, "sound"), /sound is on/);
+  assert.equal(new Shell(JSON.parse(JSON.stringify(sh))).state.sound, true); // survives a reload
+  run(sh, "sound OFF");
+  assert.equal(sh.state.sound, false);
+  assert.match(run(sh, "sound loud"), /use sound on or sound off/);
+});
+
+test("crt: on at first, can be turned off; reset keeps sound and crt", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "crt"), /CRT effect is on/);
+  run(sh, "crt off");
+  assert.equal(sh.state.crt, false);
+  assert.match(run(sh, "crt"), /CRT effect is off/);
+  assert.match(run(sh, "crt maybe"), /use crt on or crt off/);
+  run(sh, "sound on");
+  run(sh, "tip");
+  run(sh, "reset");
+  assert.equal(sh.state.crt, false);
+  assert.equal(sh.state.sound, true);
+  assert.equal(sh.state.tips, undefined);   // the games and the hotel start again
+});

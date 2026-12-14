@@ -93,6 +93,145 @@
     document.documentElement.dataset.theme = name;
     document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.themeBtn === name));
   }
+  // crt on|off: CSS turns the flicker and stripes off with [data-crt="off"]
+  function applyCrt() { document.documentElement.dataset.crt = shell.state.crt === false ? "off" : "on"; }
+
+  /* ---------- effects: matrix and rain on a <canvas> over the screen ----------
+     The command only returns { effect: { name, ms, hint, fallback } }; drawing is here.
+     Any key or click stops it. With prefers-reduced-motion: one line of text instead. */
+  let stopEffect = null;
+  const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  function runEffect(effect) {
+    if (stopEffect) stopEffect();
+    if (reduceMotion) { print({ text: effect.fallback, cls: "dim" }); return; }
+    print({ text: effect.hint, cls: "dim" });
+    const rect = $screen.getBoundingClientRect();
+    const canvas = document.createElement("canvas");
+    canvas.className = "effect";
+    canvas.setAttribute("aria-hidden", "true");
+    Object.assign(canvas.style, { left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px" });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(rect.width * dpr);
+    canvas.height = Math.round(rect.height * dpr);
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    const colors = { bg: cssVar("--bg"), fg: cssVar("--fg"), accent: cssVar("--accent") };
+    const draw = (effect.name === "matrix" ? matrixPainter : rainPainter)(ctx, rect.width, rect.height, colors);
+
+    let raf = 0;
+    const start = performance.now();
+    const frame = (t) => {
+      if (t - start > effect.ms) { stop(); return; }
+      draw(t);
+      raf = requestAnimationFrame(frame);
+    };
+    // capture phase: the key that stops the effect is not typed and does not run anything
+    const onKey = (e) => { e.preventDefault(); e.stopPropagation(); stop(); };
+    const onPointer = () => stop();
+    function stop() {
+      cancelAnimationFrame(raf);
+      canvas.remove();
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointer, true);
+      stopEffect = null;
+      $input.focus({ preventScroll: true });
+    }
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer, true);
+    stopEffect = stop;
+    raf = requestAnimationFrame(frame);
+  }
+
+  function matrixPainter(ctx, w, h, c) {
+    const size = 16;
+    const glyphs = "MERIDIAN1926ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿ0123456789#$%";
+    const drops = Array.from({ length: Math.ceil(w / size) }, () => -Math.floor(Math.random() * 40));
+    let last = 0;
+    ctx.font = `${size}px "IBM Plex Mono", monospace`;
+    return (t) => {
+      if (t - last < 50) return;        // about 20 frames a second is enough for falling letters
+      last = t;
+      ctx.globalAlpha = 0.14;           // paint the background lightly: old letters fade into trails
+      ctx.fillStyle = c.bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
+      drops.forEach((y, i) => {
+        if (y >= 0) {
+          ctx.fillStyle = Math.random() < 0.1 ? c.accent : c.fg;
+          ctx.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], i * size, y * size);
+        }
+        drops[i] = y * size > h && Math.random() > 0.96 ? 0 : y + 1;
+      });
+    };
+  }
+
+  function rainPainter(ctx, w, h, c) {
+    const drops = Array.from({ length: Math.round(w / 7) }, () => ({ x: Math.random() * w, y: Math.random() * h, len: 8 + Math.random() * 16, v: 6 + Math.random() * 8 }));
+    let last = 0;
+    return (t) => {
+      const step = last ? Math.min((t - last) / 16, 3) : 1; // same speed on 60 Hz and 120 Hz screens
+      last = t;
+      ctx.clearRect(0, 0, w, h);
+      ctx.globalAlpha = 0.18;           // a little "wet glass" over the text
+      ctx.fillStyle = c.bg;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 0.7;
+      ctx.strokeStyle = c.fg;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (const d of drops) {
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - d.len * 0.25, d.y + d.len);
+        d.y += d.v * step;
+        d.x -= d.v * 0.25 * step;
+        if (d.y > h) { d.y = -d.len; d.x = Math.random() * (w + 40); }
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    };
+  }
+
+  /* ---------- sound on: typewriter clicks made with the Web Audio API (no sound files) ---------- */
+  let audio = null;
+  let noise = null;
+  function typeSound(kind) {
+    if (!shell.state.sound) return;
+    try {
+      if (!audio) {
+        audio = new (window.AudioContext || window.webkitAudioContext)();
+        // 30 ms of fading white noise = one key hitting the paper
+        noise = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.03), audio.sampleRate);
+        const data = noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3;
+      }
+      if (audio.state === "suspended") audio.resume();
+      const t = audio.currentTime;
+      const gain = audio.createGain();
+      gain.connect(audio.destination);
+      if (kind === "bell") {             // Enter: the little bell at the end of the line
+        const osc = audio.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = 1760;
+        gain.gain.setValueAtTime(0.12, t);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+        osc.connect(gain);
+        osc.start(t);
+        osc.stop(t + 0.6);
+      } else {
+        const src = audio.createBufferSource();
+        src.buffer = noise;
+        const filter = audio.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.value = 1800 + Math.random() * 1600; // every key sounds a bit different
+        gain.gain.value = 0.5;
+        src.connect(filter);
+        filter.connect(gain);
+        src.start(t);
+      }
+    } catch (e) { /* no audio on this device: typing still works */ }
+  }
 
   /* ---------- running a command ---------- */
   async function submit(text) {
@@ -102,11 +241,13 @@
     draft = "";
     if (result.clear) $output.textContent = "";
     if (result.theme) applyTheme(result.theme);
+    applyCrt();
     updatePrompt();
     save();
     if (result.slow) await printSlow(result.lines, result.slow);
     else result.lines.forEach(print);
     scrollDown();
+    if (result.effect) runEffect(result.effect);
   }
 
   $form.addEventListener("submit", (e) => {
@@ -156,6 +297,13 @@
       $input.value = "";
       historyIndex = items.length;
     }
+  });
+
+  // sound on: a click for every typed key, a bell for Enter
+  $input.addEventListener("keydown", (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Enter") typeSound("bell");
+    else if (e.key.length === 1 || e.key === "Backspace") typeSound("key");
   });
 
   // Click anywhere on the screen to type (but let people select and copy text)
@@ -263,6 +411,7 @@
 
   async function boot() {
     applyTheme(shell.state.theme);
+    applyCrt();
     updatePrompt();
     $form.hidden = true;
     let seen = false;

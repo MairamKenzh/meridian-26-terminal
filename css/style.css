@@ -219,6 +219,14 @@ body {
 [data-theme="grandma"] .cmd-panel__usage { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .9em; }
 [data-theme="grandma"] .cmd-panel__group h3 { border-bottom-color: #e0cba6; }
 
+/* matrix / rain: a canvas laid over the screen by js/terminal.js */
+.effect { position: fixed; z-index: 20; pointer-events: none; border-radius: calc(var(--radius) - 8px); }
+
+/* crt off: no flicker, no stripes (grandma never had them: her paper stays) */
+[data-crt="off"] .screen { animation: none; }
+[data-crt="off"]:not([data-theme="grandma"]) .screen,
+[data-crt="off"]:not([data-theme="grandma"]) .cmd-panel { background: var(--bg); }
+
 /* Grandma: paper, doily border, no CRT effects */
 [data-theme="grandma"] body, [data-theme="grandma"] { color-scheme: light; }
 [data-theme="grandma"] .screen {
