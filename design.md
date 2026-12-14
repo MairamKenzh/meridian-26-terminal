@@ -52,12 +52,17 @@ opened by double-clicking `index.html` (no ES modules, no build step).
 | `echo "open` | `error: "unclosed quote"` |
 | `echo hi > note.txt` | redirect `{ mode: ">", path: "note.txt" }` |
 | `echo hi >> note.txt` | redirect `{ mode: ">>", path: "note.txt" }` |
+| `echo <b>hi</b>` | `["<b>hi</b>"]` (a `>` glued to text is text, so HTML is never a redirect) |
 | `echo ">"` | `[">"]` (a quoted `>` is text, not a redirect) |
 | `echo hi >` | `error: "missing file name after >"` |
 
 Rules: split on unquoted whitespace; `"..."` and `'...'` group words; `\` escapes
-the next character outside single quotes; an unquoted `>` or `>>` starts a
-redirect (only `echo` and `cat` use it). The command name is not
+the next character outside single quotes; an unquoted `>` or `>>` **at the start
+of a word** starts a redirect (`echo hi > note.txt`, `echo hi >note.txt`); a `>`
+inside a word (`a>b`, `<script>`) is a normal character. Found while testing:
+the first version turned `echo <script>alert(1)</script>` into a redirect to a file
+named `alert(1)</script`.
+Redirects work for `echo` and `cat`. The command name is not
 case-sensitive (`LS` works).
 
 ## 3. File system (`js/fs.js`)
