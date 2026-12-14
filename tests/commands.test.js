@@ -194,3 +194,17 @@ test("files can't grow without limit", () => {
   assert.match(lastError, /File too large/);
   assert.ok(sh.fs.read("big.txt").length <= 200000);
 });
+
+test("Commands panel data: every command in HELP exists in the command table", () => {
+  const { HELP, HELP_GROUPS } = require("../js/commands.js");
+  const sh = new Shell();
+  for (const name of Object.keys(HELP)) {
+    assert.equal(typeof sh.commands[name], "function", name + " is in HELP but not a command");
+  }
+  // the panel groups show every HELP entry exactly once, and only HELP entries
+  const grouped = HELP_GROUPS.flatMap((g) => g.names);
+  assert.deepEqual([...grouped].sort(), Object.keys(HELP).sort());
+  assert.deepEqual(HELP_GROUPS.map((g) => g.title), ["Level 1", "More", "Hotel"]);
+  // the secret ending stays secret: not in HELP, so not in the panel either
+  assert.equal(HELP.checkout, undefined);
+});

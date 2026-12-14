@@ -166,6 +166,91 @@
     $input.focus();
   }));
 
+  /* ---------- Commands panel ----------
+     The list is built from HELP / HELP_GROUPS in commands.js, so it always matches
+     the help command. Built with createElement + textContent only (no innerHTML). */
+  const { HELP, HELP_GROUPS } = window.Meridian;
+  const PANEL_KEY = "meridian26-panel";
+  const $panel = document.getElementById("cmd-panel");
+  const $panelList = document.getElementById("cmd-panel-list");
+  const $panelToggle = document.getElementById("panel-toggle");
+  const $panelClose = document.getElementById("panel-close");
+  const phone = window.matchMedia("(max-width: 700px)");
+
+  function buildPanel() {
+    HELP_GROUPS.forEach((group) => {
+      const section = document.createElement("section");
+      section.className = "cmd-panel__group";
+      const h = document.createElement("h3");
+      h.textContent = group.title;
+      const ul = document.createElement("ul");
+      group.names.forEach((name) => {
+        const [usage, desc] = HELP[name];
+        const li = document.createElement("li");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cmd-panel__cmd";
+        btn.dataset.cmd = name;
+        // a space after the name when the command takes arguments, ready to type them
+        btn.dataset.insert = usage.length > name.length ? name + " " : name;
+        btn.title = "Click: type " + name + " · Double-click: run it";
+        const u = document.createElement("span");
+        u.className = "cmd-panel__usage";
+        u.textContent = usage;
+        const d = document.createElement("span");
+        d.className = "cmd-panel__desc";
+        d.textContent = desc;
+        btn.append(u, d);
+        li.appendChild(btn);
+        ul.appendChild(li);
+      });
+      section.append(h, ul);
+      $panelList.appendChild(section);
+    });
+  }
+
+  function setPanel(open, { focus = false } = {}) {
+    $panel.hidden = !open;
+    $panelToggle.setAttribute("aria-expanded", String(open));
+    try { localStorage.setItem(PANEL_KEY, open ? "1" : "0"); } catch (e) { /* only the choice is not remembered */ }
+    if (open && focus) $panel.querySelector(".cmd-panel__cmd").focus();
+  }
+
+  buildPanel();
+  let panelOpen = false;
+  try { panelOpen = localStorage.getItem(PANEL_KEY) === "1"; } catch (e) { /* ignore */ }
+  setPanel(panelOpen);
+
+  $panelToggle.addEventListener("click", () => setPanel($panel.hidden, { focus: true }));
+  $panelClose.addEventListener("click", () => { setPanel(false); $panelToggle.focus(); });
+
+  // Click (or Enter on the focused button): put the command in the input line, do not run it
+  $panelList.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cmd-panel__cmd");
+    if (!btn) return;
+    setInput(btn.dataset.insert);
+    historyIndex = shell.history.items.length;
+    if (phone.matches) setPanel(false); // on a phone the drawer covers the input line
+    $input.focus({ preventScroll: true });
+  });
+
+  // Double-click: run the command right away (not during the boot animation or slow output)
+  $panelList.addEventListener("dblclick", (e) => {
+    const btn = e.target.closest(".cmd-panel__cmd");
+    if (!btn || busy || $form.hidden) return;
+    $input.value = "";
+    submit(btn.dataset.cmd);
+    $input.focus({ preventScroll: true });
+  });
+
+  // Escape closes the panel; if the focus was inside it, it goes back to the Commands button
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || $panel.hidden) return;
+    const inside = $panel.contains(document.activeElement);
+    setPanel(false);
+    if (inside) $panelToggle.focus();
+  });
+
   /* ---------- boot ---------- */
   const LOGO = [
     "  ╔╦╗ ╔═╗ ╦═╗ ╦ ╔╦╗ ╦ ╔═╗ ╔╗╔     ╔═╗ ╔═╗",

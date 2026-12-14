@@ -117,9 +117,22 @@ body {
 .themes button[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
 .themes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Commands button: looks like the theme buttons */
+.panel-toggle {
+  font: inherit; font-size: 11px; color: var(--bezel-text); background: transparent; cursor: pointer;
+  border: 1px solid var(--case-edge); border-radius: 999px; padding: 5px 10px;
+  transition: color .2s, border-color .2s, background .2s;
+}
+.panel-toggle:hover { color: var(--fg); border-color: var(--dim); }
+.panel-toggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.panel-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Screen + commands panel side by side */
+.workspace { flex: 1; min-height: 0; display: flex; gap: 12px; }
+
 /* The glass */
 .screen {
-  position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  position: relative; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden;
   padding: 22px 26px 26px;
   background: repeating-linear-gradient(0deg, var(--scan) 0 1px, transparent 1px 3px), var(--bg);
   border-radius: calc(var(--radius) - 8px);
@@ -162,6 +175,49 @@ body {
 }
 .cmd::selection, .output ::selection, .output::selection { background: var(--fg); color: var(--bg); text-shadow: none; }
 
+/* Commands panel: a second, smaller glass next to the screen, in the theme's colours */
+.cmd-panel {
+  flex: 0 0 280px; min-height: 0; display: flex; flex-direction: column;
+  background: repeating-linear-gradient(0deg, var(--scan) 0 1px, transparent 1px 3px), var(--bg);
+  border-radius: calc(var(--radius) - 8px);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .5), inset 0 0 50px var(--vignette);
+  font-family: var(--font); color: var(--fg); text-shadow: var(--glow);
+  padding: 14px 12px 10px;
+}
+.cmd-panel[hidden] { display: none; }
+.cmd-panel__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; }
+.cmd-panel__title { margin: 0; font: inherit; font-size: 1.15em; color: var(--accent); letter-spacing: .06em; text-transform: uppercase; }
+.cmd-panel__close {
+  font: 16px/1 "IBM Plex Mono", ui-monospace, monospace; color: var(--dim); background: transparent;
+  border: 1px solid transparent; border-radius: 6px; padding: 4px 7px; cursor: pointer;
+}
+.cmd-panel__close:hover { color: var(--fg); border-color: var(--dim); }
+.cmd-panel__hint { margin: 6px 4px 8px; font-size: .85em; color: var(--dim); }
+.cmd-panel__list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+.cmd-panel__group h3 {
+  margin: 10px 4px 4px; font: inherit; font-size: .85em; color: var(--dim);
+  letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px dashed var(--hidden);
+}
+.cmd-panel__group ul { list-style: none; margin: 0; padding: 0; }
+.cmd-panel__cmd {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  font: inherit; color: inherit; text-shadow: inherit; background: transparent;
+  border: 1px solid transparent; border-radius: 6px; padding: 5px 6px;
+}
+.cmd-panel__cmd:hover { background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.cmd-panel__close:focus-visible, .cmd-panel__cmd:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cmd-panel__usage { display: block; color: var(--accent); font-size: 1.05em; overflow-wrap: anywhere; }
+.cmd-panel__desc { display: block; color: var(--dim); font-size: .85em; line-height: 1.3; overflow-wrap: break-word; }
+[data-theme="amber"] .cmd-panel, [data-theme="green"] .cmd-panel { font-size: 19px; }
+[data-theme="cyber"] .cmd-panel { font-size: 14px; box-shadow: inset 0 0 0 1px #2a1b4d, 0 0 18px rgba(255, 43, 214, .2); }
+[data-theme="cyber"] .cmd-panel__cmd:hover { border-color: var(--ok); }
+[data-theme="grandma"] .cmd-panel {
+  font-size: 16px; border: 6px double #e0cba6; box-shadow: inset 0 0 0 1px #eadbc0;
+  background: radial-gradient(circle at 12px 12px, #f3e6cf 2px, transparent 3px) 0 0 / 24px 24px, var(--bg);
+}
+[data-theme="grandma"] .cmd-panel__usage { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .9em; }
+[data-theme="grandma"] .cmd-panel__group h3 { border-bottom-color: #e0cba6; }
+
 /* Grandma: paper, doily border, no CRT effects */
 [data-theme="grandma"] body, [data-theme="grandma"] { color-scheme: light; }
 [data-theme="grandma"] .screen {
@@ -191,8 +247,19 @@ body {
   .help-row { display: block; margin-bottom: 4px; }
   .help-usage { display: block; color: var(--accent); }
   .help-desc { display: block; padding-left: 4ch; }
+  .panel-toggle { padding: 4px 8px; }
+  /* The panel becomes a drawer that slides up from the bottom */
+  .cmd-panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    max-height: 60vh; max-height: 60dvh; width: 100%;
+    border-radius: 16px 16px 0 0; padding: 12px 12px calc(10px + env(safe-area-inset-bottom));
+    box-shadow: 0 -12px 40px rgba(0, 0, 0, .55), inset 0 0 0 2px rgba(0, 0, 0, .5);
+    animation: drawer-up .22s ease-out;
+  }
+  [data-theme="grandma"] .cmd-panel { box-shadow: 0 -12px 40px rgba(74, 52, 38, .25); }
 }
+@keyframes drawer-up { from { transform: translateY(100%); } to { transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .screen, .led { animation: none !important; }
+  .screen, .led, .cmd-panel { animation: none !important; }
 }

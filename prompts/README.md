@@ -13,3 +13,4 @@ Each file matches one or more commits.
 | 06 | [06-personality.md](06-personality.md) | Themes, boot animation, fun commands, quest |
 | 07 | [07-traps-review.md](07-traps-review.md) | Checking the AI traps in a real browser |
 | 08 | [08-full-task-check.md](08-full-task-check.md) | Full task check: huge output limits, README example |
+| 09 | [09-commands-panel.md](09-commands-panel.md) | Commands panel next to the screen (drawer on phones) |

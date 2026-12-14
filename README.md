@@ -39,6 +39,19 @@ Keys: **↑ / ↓** history (the half-typed line comes back), **Tab** completes 
 
 There are hidden files and a few secret commands. `ls -a` is your friend.
 
+### Commands panel
+
+The **Commands** button in the top bar (next to the themes) opens a list of commands next to the
+screen; on a phone it slides up from the bottom.
+
+* Commands are grouped the same way as in `help`: **Level 1**, **More**, **Hotel**. The list is built
+  from the `HELP` object in `js/commands.js`, so the panel and `help` always match.
+* **Click** a command to type it into the input line (the cursor goes there; nothing runs yet).
+  **Double-click** runs it. On a phone, a tap types the command and closes the drawer.
+* Keyboard: **Tab** moves between commands, **Enter** types the chosen one, **Esc** closes the panel.
+* Secret commands and quest answers are not in the panel. Find them yourself.
+* The page remembers whether the panel was open (in localStorage).
+
 ## Example session
 
 ```text
@@ -74,8 +87,8 @@ dance: command not found. Type help.
 | `js/fs.js` | the virtual file system: paths, folders, files, locked rooms |
 | `js/world.js` | the hotel: starting folders and texts |
 | `js/commands.js` | the commands, history rules, Tab completion |
-| `js/terminal.js` | the page: keys, printing with `textContent`, boot animation, saving |
-| `tests/` | 47 tests with Node's built-in test runner |
+| `js/terminal.js` | the page: keys, printing with `textContent`, boot animation, saving, Commands panel |
+| `tests/` | 48 tests with Node's built-in test runner |
 | `prompts/` | the prompt log, step by step |
 | `docs/traps.md` | the usual AI mistakes (XSS, paths, parsing, history) and how they are handled |
 

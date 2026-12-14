@@ -24,15 +24,28 @@
           <button type="button" data-theme-btn="cyber" title="Cyber">cyber</button>
           <button type="button" data-theme-btn="grandma" title="Grandma">grandma</button>
         </nav>
+        <button type="button" class="panel-toggle" id="panel-toggle" aria-expanded="false" aria-controls="cmd-panel">Commands</button>
       </header>
 
-      <main class="screen" id="screen">
-        <div class="output" id="output" role="log" aria-live="polite" aria-label="Terminal output"></div>
-        <form class="input-line" id="input-line" autocomplete="off">
-          <label class="prompt" for="cmd" id="prompt"><span class="prompt__user">guest@meridian</span>:<span class="prompt__cwd">~</span>$</label>
-          <input id="cmd" class="cmd" type="text" maxlength="10000" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Command">
-        </form>
-      </main>
+      <div class="workspace">
+        <main class="screen" id="screen">
+          <div class="output" id="output" role="log" aria-live="polite" aria-label="Terminal output"></div>
+          <form class="input-line" id="input-line" autocomplete="off">
+            <label class="prompt" for="cmd" id="prompt"><span class="prompt__user">guest@meridian</span>:<span class="prompt__cwd">~</span>$</label>
+            <input id="cmd" class="cmd" type="text" maxlength="10000" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Command">
+          </form>
+        </main>
+
+        <!-- Filled by js/terminal.js from HELP in js/commands.js (createElement + textContent only) -->
+        <aside class="cmd-panel" id="cmd-panel" aria-labelledby="cmd-panel-title" hidden>
+          <div class="cmd-panel__head">
+            <h2 class="cmd-panel__title" id="cmd-panel-title">Commands</h2>
+            <button type="button" class="cmd-panel__close" id="panel-close" aria-label="Close the commands panel">✕</button>
+          </div>
+          <p class="cmd-panel__hint">Click: type it · Double-click: run it · Esc: close</p>
+          <div class="cmd-panel__list" id="cmd-panel-list"></div>
+        </aside>
+      </div>
 
       <footer class="bezel bezel--bottom">
         <span>Tab completes · ↑ ↓ history · Ctrl+L clears</span>

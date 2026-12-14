@@ -76,6 +76,13 @@
   const LEVEL1 = ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"];
   const EXTRA = ["tree", "rm", "whoami", "date", "theme", "reset"];
   const FUN = ["quest", "unlock", "fortune", "cowsay", "coffee", "hack"];
+  // The same groups feed the help command and the Commands panel on the page,
+  // so the two lists can never disagree. Secret commands are not in HELP on purpose.
+  const HELP_GROUPS = [
+    { title: "Level 1", names: LEVEL1 },
+    { title: "More", names: EXTRA },
+    { title: "Hotel", names: FUN },
+  ];
 
   const QUEST_STEPS = [
     ["guest", "Read the hotel guest book (it's in the lobby).", "Try: cat /hotel/lobby/guestbook.txt"],
@@ -243,11 +250,11 @@
       }
       // usage + description as two parts, so the page can stack them on narrow screens
       const row = (names) => names.map((n) => ({ cls: "help-row", parts: [{ text: "  " + HELP[n][0], cls: "help-usage" }, { text: HELP[n][1], cls: "help-desc" }] }));
+      // first group under the main title, the others under their own title
+      const groups = HELP_GROUPS.flatMap((g, i) => (i === 0 ? row(g.names) : [out(""), out(g.title + ":", "accent"), ...row(g.names)]));
       return [
         out("MERIDIAN-26 · commands", "accent"),
-        ...row(LEVEL1),
-        out(""), out("More:", "accent"), ...row(EXTRA),
-        out(""), out("Hotel:", "accent"), ...row(FUN),
+        ...groups,
         out(""), out("Tips: Tab completes names · ↑/↓ history · Ctrl+L clears · \"quotes\" keep spaces", "dim"),
       ];
     },
@@ -519,7 +526,7 @@
     return lines.map((l) => (l.length > width ? l.slice(0, width) : l));
   }
 
-  const api = { Shell, History, THEMES, MAX_INPUT, MAX_LINES, MAX_LINE_CHARS };
+  const api = { Shell, History, THEMES, HELP, HELP_GROUPS, MAX_INPUT, MAX_LINES, MAX_LINE_CHARS };
   if (isNode) module.exports = api;
   else root.Meridian = api;
 })(this);
