@@ -12,3 +12,4 @@ Each file matches one or more commits.
 | 05 | [05-terminal-ui.md](05-terminal-ui.md) | Browser terminal, history, Tab |
 | 06 | [06-personality.md](06-personality.md) | Themes, boot animation, fun commands, quest |
 | 07 | [07-traps-review.md](07-traps-review.md) | Checking the AI traps in a real browser |
+| 08 | [08-full-task-check.md](08-full-task-check.md) | Full task check: huge output limits, README example |

@@ -6,6 +6,7 @@
   const { Shell } = window.Meridian;
   const STORE = "meridian26";
   const BOOTED = "meridian26-booted";
+  const MAX_SCREEN_LINES = 3000; // older lines are removed so the page stays fast
 
   const $output = document.getElementById("output");
   const $screen = document.getElementById("screen");
@@ -45,7 +46,11 @@
   }
   function print(line) {
     $output.appendChild(lineEl(line));
+    trimScreen();
     scrollDown();
+  }
+  function trimScreen() {
+    while ($output.childElementCount > MAX_SCREEN_LINES) $output.firstElementChild.remove();
   }
   function scrollDown() { $screen.scrollTop = $screen.scrollHeight; }
 
@@ -56,9 +61,10 @@
     p.className = "prompt";
     p.textContent = `${$user.textContent}:${$cwd.textContent}$ `;
     const c = document.createElement("span");
-    c.textContent = text;
+    c.textContent = text.length > 300 ? text.slice(0, 300) + ` … (${text.length.toLocaleString("en")} characters)` : text;
     div.append(p, c);
     $output.appendChild(div);
+    trimScreen();
   }
 
   const wait = (ms) => new Promise((r) => setTimeout(r, reduceMotion ? 0 : ms));

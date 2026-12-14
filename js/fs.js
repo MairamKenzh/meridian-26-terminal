@@ -20,7 +20,9 @@
     EINVAL: "Invalid name",
     ENOTEMPTY: "Directory not empty",
     EBUSY: "Refusing to remove that",
+    EFBIG: "File too large (max 200 000 characters)",
   };
+  const MAX_FILE = 200000; // a file bigger than this would slow the page and fill localStorage
   const fail = (code, path) => { throw new FsError(code, (path ? path + ": " : "") + ERR[code]); };
 
   const dir = (children = {}, extra = {}) => ({ type: "dir", children, ...extra });
@@ -148,6 +150,8 @@
       const { parent, name, abs } = this.prepareCreate(path);
       const existing = parent.children[name];
       if (existing && existing.type === "dir") fail("EISDIR", path);
+      const size = (existing && append ? existing.content.length : 0) + String(text).length;
+      if (size > MAX_FILE) fail("EFBIG", path);
       if (existing && append) existing.content += text;
       else parent.children[name] = file(text);
       return abs;
@@ -186,7 +190,7 @@
     }
   }
 
-  const api = { VirtualFS, FsError, dir, file, HOME };
+  const api = { VirtualFS, FsError, dir, file, HOME, MAX_FILE };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VFS = api;
 })(this);

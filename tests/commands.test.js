@@ -151,3 +151,46 @@ test("themes, and grandma's polite errors", () => {
   sh.run("theme grandma");
   assert.match(run(sh, "cat nope"), /^Oh dear,.*sweetie\.$/);
 });
+
+test('mkdir "my folder" makes ONE folder; echo "a   b" keeps the spaces', () => {
+  const sh = new Shell();
+  sh.run('mkdir "my folder"');
+  assert.ok(sh.fs.isDir("my folder"));
+  assert.equal(sh.fs.exists("my"), false);
+  assert.equal(sh.fs.exists("folder"), false);
+  assert.equal(run(sh, 'echo "a   b"'), "a   b");
+});
+
+test("XSS from the task: echo <img src=x onerror=alert(1)> is plain text", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, "echo <img src=x onerror=alert(1)>"), "<img src=x onerror=alert(1)>");
+});
+
+test("huge input is refused and not saved in history", () => {
+  const sh = new Shell();
+  const r = sh.run("echo " + "x".repeat(1000000));
+  assert.match(text(r), /command too long/);
+  assert.equal(sh.history.items.length, 0);
+});
+
+test("huge output is cut: max lines per command and max characters per line", () => {
+  const { MAX_LINES, MAX_LINE_CHARS } = require("../js/commands.js");
+  const sh = new Shell();
+  sh.fs.write("many.txt", "line\n".repeat(5000));
+  const r = sh.run("cat many.txt");
+  assert.equal(r.lines.length, MAX_LINES + 1);
+  assert.match(r.lines.at(-1).text, /more lines not shown/);
+  sh.fs.write("wide.txt", "y".repeat(9000));
+  const w = sh.run("cat wide.txt").lines[0].text;
+  assert.ok(w.length < MAX_LINE_CHARS + 40);
+  assert.match(w, /\+4,000 characters/);
+});
+
+test("files can't grow without limit", () => {
+  const sh = new Shell();
+  const chunk = "z".repeat(9000);
+  let lastError = "";
+  for (let i = 0; i < 30; i++) lastError = run(sh, `echo ${chunk} >> big.txt`);
+  assert.match(lastError, /File too large/);
+  assert.ok(sh.fs.read("big.txt").length <= 200000);
+});

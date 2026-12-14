@@ -39,6 +39,31 @@ Keys: **↑ / ↓** history (the half-typed line comes back), **Tab** completes 
 
 There are hidden files and a few secret commands. `ls -a` is your friend.
 
+## Example session
+
+```text
+guest@meridian:~$ ls
+readme.txt  todo.txt
+guest@meridian:~$ mkdir "my folder"
+guest@meridian:~$ echo "a   b" > "my folder/note.txt"
+guest@meridian:~$ cat "my folder/note.txt"
+a   b
+guest@meridian:~$ cd ../../..
+guest@meridian:/$ cd /hotel/lobby
+guest@meridian:/hotel/lobby$ ls -a
+.desk_note  guestbook.txt  welcome.txt
+guest@meridian:/hotel/lobby$ cat welcome.txt/x
+cat: welcome.txt/x: Not a directory
+guest@meridian:/hotel/lobby$ cat ghost.txt
+cat: ghost.txt: No such file or directory
+guest@meridian:/hotel/lobby$ echo <img src=x onerror=alert(1)>
+<img src=x onerror=alert(1)>
+guest@meridian:/hotel/lobby$ unlock room313 111
+unlock: the lock does not move. Wrong code.
+guest@meridian:/hotel/lobby$ dance
+dance: command not found. Type help.
+```
+
 ## How it is built
 
 | File | Job |
@@ -49,12 +74,17 @@ There are hidden files and a few secret commands. `ls -a` is your friend.
 | `js/world.js` | the hotel: starting folders and texts |
 | `js/commands.js` | the commands, history rules, Tab completion |
 | `js/terminal.js` | the page: keys, printing with `textContent`, boot animation, saving |
-| `tests/` | 42 tests with Node's built-in test runner |
+| `tests/` | 47 tests with Node's built-in test runner |
 | `prompts/` | the prompt log, step by step |
 | `docs/traps.md` | the usual AI mistakes (XSS, paths, parsing, history) and how they are handled |
 
 ## Security
 
-* No server, no `eval`, no `innerHTML`: output is always text, so `echo <script>alert(1)</script>`
+* No server, no `eval`, no `innerHTML`: output is always text, so `echo <img src=x onerror=alert(1)>`
   shows the characters and runs nothing.
+* Limits against huge output: a command can be at most 10 000 characters, one command prints at
+  most 1 000 lines and 5 000 characters per line, a file holds at most 200 000 characters, and the
+  screen keeps the last 3 000 lines. Pasting a million characters gives an error in under a second.
+* History is kept after a page refresh on purpose (saved in localStorage); `history -c` clears it.
+* The optional "real folder" mode is not built: this terminal never touches real files.
 * See `docs/traps.md` for why a web page that runs *real* commands is a security hole.

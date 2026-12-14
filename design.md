@@ -146,7 +146,19 @@ Clues are found by `cat`, so the file system *is* the game.
   back after going down past the newest entry.
 * Saved in `localStorage` (max 200), so it survives a page reload.
 
-## 6. Tests (`npm test`)
+## 6. Huge output
+
+Added after checking the full task text ("what if someone prints a million characters?").
+
+| Limit | Value | Why |
+|---|---|---|
+| One command | 10 000 characters (`maxlength` + a check in the shell) | parsing and saving stay instant; a longer command is refused and not saved in history |
+| Output of one command | 1 000 lines, then "… N more lines not shown" | drawing 100 000 lines would freeze the tab |
+| One output line | 5 000 characters, then "… (+N characters)" | same |
+| One file | 200 000 characters ("File too large") | localStorage holds about 5 MB for the whole page |
+| Screen | last 3 000 lines | old lines are removed from the page as new ones come |
+
+## 7. Tests (`npm test`)
 
 Node's built-in test runner, no packages:
 

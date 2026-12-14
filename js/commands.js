@@ -12,6 +12,10 @@
 
   const THEMES = ["amber", "green", "cyber", "grandma"];
   const HISTORY_MAX = 200;
+  // Limits against "huge output": nothing a user types can freeze the page
+  const MAX_INPUT = 10000;      // characters in one command
+  const MAX_LINES = 1000;       // lines printed by one command
+  const MAX_LINE_CHARS = 5000;  // characters shown in one line
 
   /* ---------- History ---------- */
   class History {
@@ -113,6 +117,9 @@
 
     // Run one line. Returns { lines, clear?, slow?, theme?, changed? }
     run(line) {
+      if (String(line).length > MAX_INPUT) {
+        return { lines: [err(`command too long: ${String(line).length.toLocaleString("en")} characters (max ${MAX_INPUT.toLocaleString("en")})`)] };
+      }
       this.history.add(line);
       const p = parse(line);
       if (p.error) return { lines: [err("parse error: " + p.error)] };
@@ -144,6 +151,7 @@
           result = { lines: errors.concat(err(p.name + ": " + e.message)) };
         }
       }
+      result.lines = limitOutput(result.lines);
       if (this.state.theme === "grandma") {
         result.lines.forEach((l) => { if (l.cls === "err") l.text = "Oh dear, " + l.text.charAt(0).toLowerCase() + l.text.slice(1) + " Never mind, sweetie."; });
       }
@@ -177,6 +185,20 @@
       const names = entries.filter((e) => e.name.startsWith(namePart)).map((e) => dirPart + e.name + (e.type === "dir" ? "/" : " "));
       return completion(before, word, names);
     }
+  }
+
+  // Cut very long output so the page never has to draw millions of characters
+  function limitOutput(lines) {
+    let shown = lines;
+    if (lines.length > MAX_LINES) {
+      shown = lines.slice(0, MAX_LINES).concat(out(`… ${(lines.length - MAX_LINES).toLocaleString("en")} more lines not shown`, "dim"));
+    }
+    return shown.map((l) => {
+      if (l.text && l.text.length > MAX_LINE_CHARS) {
+        return { ...l, text: l.text.slice(0, MAX_LINE_CHARS) + ` … (+${(l.text.length - MAX_LINE_CHARS).toLocaleString("en")} characters)` };
+      }
+      return l;
+    });
   }
 
   function completion(before, word, options) {
@@ -497,7 +519,7 @@
     return lines.map((l) => (l.length > width ? l.slice(0, width) : l));
   }
 
-  const api = { Shell, History, THEMES };
+  const api = { Shell, History, THEMES, MAX_INPUT, MAX_LINES, MAX_LINE_CHARS };
   if (isNode) module.exports = api;
   else root.Meridian = api;
 })(this);
