@@ -53,13 +53,14 @@ guest@meridian:/$ cd /hotel/lobby
 guest@meridian:/hotel/lobby$ ls -a
 .desk_note  guestbook.txt  welcome.txt
 guest@meridian:/hotel/lobby$ cat welcome.txt/x
-cat: welcome.txt/x: Not a directory
+cat: /hotel/lobby/welcome.txt: Not a directory
 guest@meridian:/hotel/lobby$ cat ghost.txt
 cat: ghost.txt: No such file or directory
 guest@meridian:/hotel/lobby$ echo <img src=x onerror=alert(1)>
 <img src=x onerror=alert(1)>
 guest@meridian:/hotel/lobby$ unlock room313 111
 unlock: the lock does not move. Wrong code.
+  The porter's note said: read the recipe like a lock.
 guest@meridian:/hotel/lobby$ dance
 dance: command not found. Type help.
 ```
