@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="amber">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MERIDIAN-26 · Grand Meridian Hotel terminal</title>
+  <meta name="description" content="A browser terminal with a virtual file system and a text quest in an abandoned 1926 hotel.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23120b02'/%3E%3Ctext x='6' y='22' font-family='monospace' font-size='16' fill='%23ffb000'%3E&gt;_%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=VT323&family=Share+Tech+Mono&family=Lora:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="room">
+    <div class="monitor">
+      <header class="bezel">
+        <span class="bezel__brand"><span class="led" aria-hidden="true"></span>MERIDIAN-26</span>
+        <span class="bezel__model">Grand Meridian Hotel · reception tty1</span>
+        <nav class="themes" aria-label="Theme">
+          <button type="button" data-theme-btn="amber" title="Amber">amber</button>
+          <button type="button" data-theme-btn="green" title="Green">green</button>
+          <button type="button" data-theme-btn="cyber" title="Cyber">cyber</button>
+          <button type="button" data-theme-btn="grandma" title="Grandma">grandma</button>
+        </nav>
+      </header>
+
+      <main class="screen" id="screen">
+        <div class="output" id="output" role="log" aria-live="polite" aria-label="Terminal output"></div>
+        <form class="input-line" id="input-line" autocomplete="off">
+          <label class="prompt" for="cmd" id="prompt"><span class="prompt__user">guest@meridian</span>:<span class="prompt__cwd">~</span>$</label>
+          <input id="cmd" class="cmd" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Command">
+        </form>
+      </main>
+
+      <footer class="bezel bezel--bottom">
+        <span>Tab completes · ↑ ↓ history · Ctrl+L clears</span>
+        <span>Virtual files only — nothing here runs on a real computer</span>
+      </footer>
+    </div>
+  </div>
+
+  <script src="js/parser.js"></script>
+  <script src="js/fs.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/commands.js"></script>
+  <script src="js/terminal.js"></script>
+</body>
+</html>

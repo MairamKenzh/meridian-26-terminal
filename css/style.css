@@ -1,0 +1,198 @@
+/* MERIDIAN-26 — four themes on the same layout.
+   Colours live in variables, so a theme only changes the variables. */
+
+:root, [data-theme="amber"] {
+  --room: #0a0703;
+  --case: #2a2117;
+  --case-edge: #3b2f22;
+  --bg: #120b02;
+  --fg: #ffb000;
+  --dim: #b07a12;
+  --accent: #ffd56b;
+  --ok: #ffcf4a;
+  --err: #ff6a3d;
+  --dir: #ffe08a;
+  --hidden: #8f6511;
+  --glow: 0 0 6px rgba(255, 176, 0, .55);
+  --font: "VT323", "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --size: 22px;
+  --line: 1.25;
+  --scan: rgba(0, 0, 0, .28);
+  --radius: 22px;
+  --vignette: rgba(0, 0, 0, .65);
+  --bezel-text: #a8957a;
+}
+[data-theme="green"] {
+  --room: #030805;
+  --case: #1d231f;
+  --case-edge: #2b342e;
+  --bg: #021006;
+  --fg: #33ff66;
+  --dim: #1f9e44;
+  --accent: #b6ffc8;
+  --ok: #7dff9d;
+  --err: #ffd23f;
+  --dir: #9dffb5;
+  --hidden: #18753a;
+  --glow: 0 0 6px rgba(51, 255, 102, .55);
+}
+[data-theme="cyber"] {
+  --room: #05020d;
+  --case: #120c22;
+  --case-edge: #2a1b4d;
+  --bg: #0b0618;
+  --fg: #e4e1ff;
+  --dim: #7d73b8;
+  --accent: #ff2bd6;
+  --ok: #00f0ff;
+  --err: #ff4d6d;
+  --dir: #00f0ff;
+  --hidden: #6a5acd;
+  --glow: 0 0 8px rgba(255, 43, 214, .45);
+  --font: "Share Tech Mono", "IBM Plex Mono", ui-monospace, monospace;
+  --size: 17px;
+  --line: 1.45;
+  --scan: rgba(0, 240, 255, .05);
+  --bezel-text: #9a8ce0;
+}
+[data-theme="grandma"] {
+  --room: #e9dcc4;
+  --case: #fbf5e9;
+  --case-edge: #d8c6a5;
+  --bg: #fffaf0;
+  --fg: #4a3426;
+  --dim: #8c7461;
+  --accent: #a44a3f;
+  --ok: #3f7a4a;
+  --err: #b0413e;
+  --dir: #2f5d8a;
+  --hidden: #a8957a;
+  --glow: none;
+  --font: "Lora", Georgia, "Times New Roman", serif;
+  --size: 21px;
+  --line: 1.55;
+  --scan: transparent;
+  --radius: 30px;
+  --vignette: transparent;
+  --bezel-text: #8c7461;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--room) 70%, #333) 0%, var(--room) 70%);
+  color: var(--fg);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  transition: background .4s;
+}
+
+/* The room and the monitor case */
+.room { min-height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px; }
+.monitor {
+  width: min(1100px, 100%);
+  height: min(780px, calc(100vh - 48px));
+  display: flex; flex-direction: column;
+  background: linear-gradient(180deg, var(--case-edge), var(--case) 12%, var(--case));
+  border-radius: var(--radius);
+  padding: 14px 18px 12px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .55), inset 0 2px 0 rgba(255, 255, 255, .06), inset 0 -3px 0 rgba(0, 0, 0, .35);
+}
+.bezel {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 2px 6px 10px; color: var(--bezel-text);
+  font: 600 12px/1.2 "IBM Plex Mono", ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase;
+}
+.bezel--bottom { padding: 10px 6px 0; justify-content: space-between; font-weight: 400; letter-spacing: .04em; text-transform: none; }
+.bezel__brand { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }
+.bezel__model { opacity: .8; }
+.led { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: led 2.4s infinite; }
+@keyframes led { 50% { opacity: .45; } }
+.themes { margin-left: auto; display: flex; gap: 6px; }
+.themes button {
+  font: inherit; font-size: 11px; color: var(--bezel-text); background: transparent; cursor: pointer;
+  border: 1px solid var(--case-edge); border-radius: 999px; padding: 5px 10px;
+  transition: color .2s, border-color .2s, background .2s;
+}
+.themes button:hover { color: var(--fg); border-color: var(--dim); }
+.themes button[aria-pressed="true"] { color: var(--bg); background: var(--fg); border-color: var(--fg); }
+.themes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The glass */
+.screen {
+  position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding: 22px 26px 26px;
+  background: repeating-linear-gradient(0deg, var(--scan) 0 1px, transparent 1px 3px), var(--bg);
+  border-radius: calc(var(--radius) - 8px);
+  font-family: var(--font); font-size: var(--size); line-height: var(--line);
+  text-shadow: var(--glow);
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .5), inset 0 0 90px var(--vignette);
+  cursor: text;
+  scrollbar-width: thin; scrollbar-color: var(--dim) transparent;
+}
+/* Scanlines are a background stripe pattern; it stays put while the text scrolls */
+[data-theme="amber"] .screen, [data-theme="green"] .screen { animation: flicker 6s infinite steps(1); }
+@keyframes flicker { 0%, 96%, 100% { opacity: 1; } 97% { opacity: .93; } 98% { opacity: .98; } }
+
+.output { white-space: pre-wrap; word-break: break-word; }
+.line { min-height: calc(var(--size) * var(--line)); }
+.line.dim, .dim { color: var(--dim); }
+.line.err { color: var(--err); }
+.line.ok { color: var(--ok); }
+.line.accent { color: var(--accent); }
+.line.art { white-space: pre; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.line.logo { color: var(--accent); }
+.dir { color: var(--dir); font-weight: 600; }
+.locked { opacity: .8; }
+.hidden { color: var(--hidden); }
+.cmd-echo .prompt { color: var(--dim); }
+.help-row { display: flex; gap: 1ch; }
+.help-usage { flex: 0 0 34ch; white-space: pre-wrap; }
+.help-desc { flex: 1; min-width: 0; }
+.cmd-echo { margin-top: 2px; }
+
+.input-line { display: flex; align-items: baseline; gap: .5ch; }
+.input-line[hidden] { display: none; }
+.prompt { white-space: nowrap; color: var(--dim); }
+.prompt__user { color: var(--accent); }
+.prompt__cwd { color: var(--dir); }
+.cmd {
+  flex: 1; min-width: 0; border: 0; outline: 0; padding: 0; margin: 0;
+  background: transparent; color: var(--fg); caret-color: var(--fg);
+  font: inherit; text-shadow: inherit;
+}
+.cmd::selection, .output ::selection, .output::selection { background: var(--fg); color: var(--bg); text-shadow: none; }
+
+/* Grandma: paper, doily border, no CRT effects */
+[data-theme="grandma"] body, [data-theme="grandma"] { color-scheme: light; }
+[data-theme="grandma"] .screen {
+  box-shadow: inset 0 0 0 1px #eadbc0;
+  background:
+    radial-gradient(circle at 12px 12px, #f3e6cf 2px, transparent 3px) 0 0 / 24px 24px,
+    var(--bg);
+  border: 6px double #e0cba6;
+}
+[data-theme="grandma"] .led { background: #c97b63; box-shadow: none; animation: none; }
+[data-theme="grandma"] .bezel__brand::after { content: "  ☕"; }
+[data-theme="grandma"] .line.art { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: .8em; }
+
+/* Cyber: neon edge */
+[data-theme="cyber"] .monitor { box-shadow: 0 0 0 1px #2a1b4d, 0 0 40px rgba(255, 43, 214, .25), 0 30px 80px rgba(0, 0, 0, .7); }
+[data-theme="cyber"] .prompt__user { color: #ff2bd6; }
+
+/* Phones */
+@media (max-width: 700px) {
+  .room { padding: 0; }
+  .monitor { height: 100vh; height: 100dvh; border-radius: 0; padding: 8px 8px 6px; }
+  .bezel__model, .bezel--bottom span:last-child { display: none; }
+  .screen { padding: 14px; border-radius: 10px; --size: 18px; }
+  [data-theme="cyber"] .screen { --size: 14px; }
+  [data-theme="grandma"] .screen { --size: 17px; }
+  .themes button { padding: 4px 8px; }
+  .help-row { display: block; margin-bottom: 4px; }
+  .help-usage { display: block; color: var(--accent); }
+  .help-desc { display: block; padding-left: 4ch; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen, .led { animation: none !important; }
+}

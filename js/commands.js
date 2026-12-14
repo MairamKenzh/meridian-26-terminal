@@ -219,7 +219,8 @@
         if (!h) return [err(`help: no help for "${args[0]}"`)];
         return [out(h[0], "accent"), out("  " + h[1])];
       }
-      const row = (names) => names.map((n) => out(`  ${HELP[n][0].padEnd(34)}${HELP[n][1]}`));
+      // usage + description as two parts, so the page can stack them on narrow screens
+      const row = (names) => names.map((n) => ({ cls: "help-row", parts: [{ text: "  " + HELP[n][0], cls: "help-usage" }, { text: HELP[n][1], cls: "help-desc" }] }));
       return [
         out("MERIDIAN-26 · commands", "accent"),
         ...row(LEVEL1),
@@ -454,17 +455,12 @@
         slow: 140,
         lines: [
           out("Calling room service… ☎", "dim"),
-          out("        (  )   (   )  )", "art"),
-          out("         ) (   )  (  (", "art"),
-          out("         ( )  (    ) )", "art"),
-          out("        _____________", "art"),
-          out("       <_____________> ___", "art"),
-          out("       |             |/ _ \\", "art"),
-          out("       |   MERIDIAN  |  | |", "art"),
-          out("       |             |_| |", "art"),
-          out("    ___|             |\\___/", "art"),
-          out("   /    \\___________/    \\", "art"),
-          out("   \\_____________________/", "art"),
+          out("          ( (", "art"),
+          out("           ) )", "art"),
+          out("        ........", "art"),
+          out("        |      |]", "art"),
+          out("        \\      /", "art"),
+          out("         `----'", "art"),
           out("One black coffee, on the house. It has been brewing since 1926.", "ok"),
         ],
       };

@@ -11,7 +11,7 @@ test("every level-1 command exists and help lists it", () => {
   const help = run(sh, "help");
   for (const c of ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"]) {
     assert.ok(sh.commands[c], c + " exists");
-    assert.match(help, new RegExp("^  " + c, "m"));
+    assert.match(help, new RegExp("^  " + c + "\\b", "m"));
   }
 });
 
