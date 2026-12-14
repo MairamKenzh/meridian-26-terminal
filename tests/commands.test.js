@@ -578,3 +578,80 @@ test("crt: on at first, can be turned off; reset keeps sound and crt", () => {
   assert.equal(sh.state.sound, true);
   assert.equal(sh.state.tips, undefined);   // the games and the hotel start again
 });
+/* ---------- group 5: games ---------- */
+test("guess: higher / lower, the game is saved, a win ends it", () => {
+  const sh = new Shell();
+  assert.match(withRandom(0.369, () => run(sh, "guess")), /number from 1 to 100/);
+  assert.equal(sh.state.guess.target, 37);
+  assert.match(run(sh, "guess 50"), /50\? Lower!/);
+  assert.match(run(sh, "guess 20"), /20\? Higher!/);
+  const reloaded = new Shell(JSON.parse(JSON.stringify(sh)));   // the game survives a page reload
+  assert.deepEqual(reloaded.state.guess, { target: 37, tries: 2 });
+  assert.match(run(sh, "guess"), /A game is on: 2 tries/);
+  assert.match(run(sh, "guess 37"), /Yes! It was 37\. You got it in 3 tries\./);
+  assert.equal(sh.state.guess, undefined);
+  assert.equal(sh.state.guessBest, 3);
+  assert.match(run(sh, "guess 0"), /not a whole number from 1 to 100/);
+  assert.match(run(sh, "guess 101"), /not a whole number from 1 to 100/);
+  assert.match(run(sh, "guess abc"), /not a whole number/);
+  assert.match(run(sh, "guess 1 2"), /usage: guess/);
+  assert.match(withRandom(0, () => run(sh, "guess 5")), /new game starts[\s\S]*5\? Lower/);   // no game yet → it starts one
+  assert.match(withRandom(0.5, () => run(sh, "guess new")), /thinks of a number/);
+  assert.equal(sh.state.guess.target, 51);
+});
+
+test("rps: all three outcomes, Russian words, score kept in state", () => {
+  const sh = new Shell();
+  assert.match(withRandom(0.9, () => run(sh, "rps rock")), /Porter: scissors[\s\S]*You win!/);
+  assert.match(withRandom(0.5, () => run(sh, "rps rock")), /Porter: paper[\s\S]*The porter wins/);
+  assert.match(withRandom(0, () => run(sh, "rps ROCK")), /Porter: rock[\s\S]*A draw/);
+  assert.match(withRandom(0.5, () => run(sh, "rps ножницы")), /You: scissors[\s\S]*You win!/);
+  assert.match(withRandom(0, () => run(sh, "rps бумага")), /You: paper[\s\S]*You win!/);
+  assert.deepEqual(sh.state.rps, { you: 3, porter: 1, draws: 1 });
+  assert.match(run(sh, "rps lizard"), /choose one: rps rock/);
+  assert.match(run(sh, "rps"), /choose one/);
+});
+
+test("hangman: letters, misses, a win, a loss, bad input", () => {
+  const sh = new Shell();
+  run(sh, "hangman");
+  sh.state.hangman = { word: "LOBBY", tried: [], misses: 0 };   // a known word for the test
+  assert.match(run(sh, "hangman b"), /Yes, B is in the word[\s\S]*Word: {3}_ _ B B _/);
+  assert.match(run(sh, "hangman z"), /No Z in this word[\s\S]*Missed: Z {2}\(1\/6\)/);
+  assert.match(run(sh, "hangman b"), /already tried B\. No penalty/);
+  assert.equal(sh.state.hangman.misses, 1);
+  assert.match(run(sh, "hangman lotty"), /It is not LOTTY[\s\S]*\(2\/6\)/);
+  assert.match(run(sh, "hangman 1"), /is not a letter/);
+  assert.match(run(sh, "hangman a b"), /one letter or one word/);
+  assert.match(run(sh, "hangman lobby"), /You got it: LOBBY!/);
+  assert.equal(sh.state.hangman, undefined);
+  // six misses lose the game
+  run(sh, "hangman new");
+  sh.state.hangman = { word: "MOTH", tried: [], misses: 0 };
+  let last = "";
+  for (const ch of "abcdef") last = run(sh, "hangman " + ch);
+  assert.match(last, / \/ \\ {2}\|/);                         // the full drawing
+  assert.match(last, /Out of tries\. The word was MOTH\./);
+  assert.equal(sh.state.hangman, undefined);
+});
+
+test("help games and help effects show their groups", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "help games"), /^Games · help games[\s\S]*guess[\s\S]*rps[\s\S]*hangman/);
+  assert.match(run(sh, "help effects"), /matrix[\s\S]*rain[\s\S]*sound[\s\S]*crt/);
+});
+
+test("every command in HELP survives no arguments and rubbish arguments", () => {
+  for (const name of Object.keys(require("../js/commands.js").HELP)) {
+    for (const line of [name, `${name} ??? -z "" ../../.. 99999999999999999999`]) {
+      const sh = new Shell();
+      const r = sh.run(line);
+      assert.ok(Array.isArray(r.lines), line);
+      for (const l of r.lines) {
+        const t = l.parts ? l.parts.map((p) => p.text).join("") : l.text;
+        assert.equal(typeof t, "string", line);
+        assert.doesNotMatch(t, /undefined|TypeError|ReferenceError|\[object Object\]/, line + " → " + t);
+      }
+    }
+  }
+});

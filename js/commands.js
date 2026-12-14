@@ -106,6 +106,10 @@
     rain: ["rain", "Rain on the hotel windows for 6 seconds."],
     sound: ["sound [on|off]", "Typewriter clicks while you type. Off at first."],
     crt: ["crt [on|off]", "Turn the old screen's flicker and stripes on or off."],
+    // games
+    guess: ["guess [number]", "Guess the porter's number from 1 to 100. guess starts, guess 50 tries 50, guess new starts again."],
+    rps: ["rps rock|paper|scissors", "Rock, paper, scissors against the porter. Also: камень, ножницы, бумага."],
+    hangman: ["hangman [letter|word]", "Hangman with hotel words. hangman starts, hangman e tries a letter, hangman new starts again."],
   };
   // The same groups feed the help command and the Commands panel on the page,
   // so the two lists can never disagree. Secret commands are not in HELP on purpose.
@@ -116,6 +120,7 @@
     { key: "tools", title: "Tools", names: ["calc", "dice", "rev", "banner", "cal", "date", "uptime", "uname", "whoami", "theme", "reset"] },
     { key: "fun", title: "Hotel", names: ["quest", "unlock", "map", "joke", "fortune", "weather", "elevator", "roomservice", "radio", "postcard", "tip", "cowsay", "coffee", "hack"] },
     { key: "effects", title: "Effects", names: ["matrix", "rain", "sound", "crt"] },
+    { key: "games", title: "Games", names: ["guess", "rps", "hangman"] },
   ];
 
   const JOKES = [
@@ -673,6 +678,93 @@
       status: (on) => `CRT effect is ${on ? "on" : "off"}. Use: crt on | crt off`,
     }); },
 
+    /* ---------- games: their state lives in this.state, so a game survives a reload ---------- */
+    guess(args) {
+      if (args.length > 1) return [err("guess: usage: guess [number]   (example: guess 50)")];
+      const word = (args[0] || "").toLowerCase();
+      const start = () => { this.state.guess = { target: 1 + Math.floor(Math.random() * 100), tries: 0 }; };
+      if (!word || word === "new") {
+        if (word === "new" || !this.state.guess) {
+          start();
+          return { lines: [out("The porter thinks of a number from 1 to 100 and hides it behind his ear.", "accent"), out("Your turn: guess 50", "dim")], changed: true };
+        }
+        return [out(`A game is on: ${this.state.guess.tries} tries so far. Type guess <number>, or guess new.`, "dim")];
+      }
+      if (!/^\d+$/.test(word) || Number(word) < 1 || Number(word) > 100) return [err(`guess: "${args[0]}" is not a whole number from 1 to 100`)];
+      const lines = [];
+      if (!this.state.guess) { start(); lines.push(out("(A new game starts: a number from 1 to 100.)", "dim")); }
+      const g = this.state.guess;
+      const n = Number(word);
+      g.tries++;
+      if (n === g.target) {
+        const best = this.state.guessBest;
+        this.state.guessBest = best ? Math.min(best, g.tries) : g.tries;
+        delete this.state.guess;
+        lines.push(out(`Yes! It was ${n}. You got it in ${g.tries} ${g.tries === 1 ? "try" : "tries"}.`, "ok"),
+          out(`The porter tips his cap. (Best: ${this.state.guessBest} · play again: guess)`, "dim"));
+      } else {
+        lines.push(out(n < g.target ? `${n}? Higher! ⬆` : `${n}? Lower! ⬇`, "accent"), out(`(try ${g.tries})`, "dim"));
+      }
+      return { lines, changed: true };
+    },
+
+    rps(args) {
+      const names = { rock: "rock", paper: "paper", scissors: "scissors", "камень": "rock", "бумага": "paper", "ножницы": "scissors" };
+      const you = args.length === 1 ? names[args[0].toLowerCase()] : undefined;
+      if (!you) return [err("rps: choose one: rps rock | rps paper | rps scissors   (or камень, бумага, ножницы)")];
+      const ICON = { rock: "✊", paper: "✋", scissors: "✌" };
+      const BEATS = { rock: "scissors", paper: "rock", scissors: "paper" };
+      const porter = ["rock", "paper", "scissors"][Math.floor(Math.random() * 3)];
+      const score = this.state.rps || { you: 0, porter: 0, draws: 0 };
+      let verdict;
+      if (you === porter) { score.draws++; verdict = out("A draw. The porter nods slowly.", "dim"); }
+      else if (BEATS[you] === porter) { score.you++; verdict = out("You win! The porter mutters something about 1926.", "ok"); }
+      else { score.porter++; verdict = out("The porter wins. He has been practising for a hundred years.", "err"); }
+      this.state.rps = score;
+      return {
+        lines: [out(`You: ${you} ${ICON[you]}   Porter: ${porter} ${ICON[porter]}`), verdict,
+          out(`Score: you ${score.you} · porter ${score.porter} · draws ${score.draws}`, "dim")],
+        changed: true,
+      };
+    },
+
+    hangman(args) {
+      if (args.length > 1) return [err("hangman: one letter or one word at a time. Example: hangman e")];
+      const word = (args[0] || "").toUpperCase();
+      const start = () => {
+        this.state.hangman = { word: HANGMAN_WORDS[Math.floor(Math.random() * HANGMAN_WORDS.length)], tried: [], misses: 0 };
+      };
+      if (!word || word === "NEW") {
+        if (word === "NEW" || !this.state.hangman) start();
+        return { lines: [out("HANGMAN · a word from the hotel", "accent"), ...hangmanBoard(this.state.hangman), out("Guess a letter: hangman e   (or the whole word)", "dim")], changed: true };
+      }
+      if (!/^[A-Z]+$/.test(word)) return [err(`hangman: "${args[0]}" is not a letter (A-Z) or a word`)];
+      if (!this.state.hangman) start();
+      const g = this.state.hangman;
+      const lines = [];
+      if (word.length === 1) {
+        if (g.tried.includes(word)) return [out(`You already tried ${word}. No penalty.`, "dim"), ...hangmanBoard(g)];
+        g.tried.push(word);
+        if (g.word.includes(word)) lines.push(out(`Yes, ${word} is in the word.`, "ok"));
+        else { g.misses++; lines.push(out(`No ${word} in this word.`, "err")); }
+      } else if (word === g.word) {
+        g.word.split("").forEach((ch) => { if (!g.tried.includes(ch)) g.tried.push(ch); });
+      } else {
+        g.misses++;
+        lines.push(out(`It is not ${word}.`, "err"));
+      }
+      lines.push(...hangmanBoard(g));
+      const solved = g.word.split("").every((ch) => g.tried.includes(ch));
+      if (solved) {
+        lines.push(out(`You got it: ${g.word}! The porter applauds, slowly.`, "ok"), out("Play again: hangman new", "dim"));
+        delete this.state.hangman;
+      } else if (g.misses >= HANGMAN_LIVES) {
+        lines.push(out(`Out of tries. The word was ${g.word}.`, "err"), out("Play again: hangman new", "dim"));
+        delete this.state.hangman;
+      }
+      return { lines, changed: true };
+    },
+
     ls(args) {
       const { flags, rest } = splitFlags(args, ["a", "l"]);
       const targets = rest.length ? rest : ["."];
@@ -1039,6 +1131,26 @@
     6: " ### |#    |#### |#   #| ### ", 7: "#####|    #|   # |  #  |  #  ", 8: " ### |#   #| ### |#   #| ### ",
     9: " ### |#   #| ####|    #| ### ", " ": "   |   |   |   |   ",
   }).forEach(([ch, rows]) => { BIG[ch] = rows.split("|"); });
+
+  // hangman: words from the hotel, 6 misses allowed
+  const HANGMAN_WORDS = ["PORTER", "ELEVATOR", "LOBBY", "BELLHOP", "KITCHEN", "BASEMENT", "LEMON", "MOTH", "BOILER",
+    "GUESTBOOK", "LUGGAGE", "CHANDELIER", "TYPEWRITER", "RECEPTION", "TELEGRAM"];
+  const HANGMAN_LIVES = 6;
+  function hangmanBoard(g) {
+    const m = g.misses;
+    const art = [
+      "  +---+",
+      "  |   |",
+      `  ${m > 0 ? "O" : " "}   |`,
+      ` ${m > 2 ? "/" : " "}${m > 1 ? "|" : " "}${m > 3 ? "\\" : " "}  |`,
+      ` ${m > 4 ? "/" : " "} ${m > 5 ? "\\" : " "}  |`,
+      "      |",
+      "=========",
+    ].map((t) => out(t, "art"));
+    const shown = g.word.split("").map((ch) => (g.tried.includes(ch) ? ch : "_")).join(" ");
+    const missed = g.tried.filter((ch) => !g.word.includes(ch));
+    return art.concat(out("Word:   " + shown, "accent"), out(`Missed: ${missed.join(" ") || "-"}  (${m}/${HANGMAN_LIVES})`, "dim"));
+  }
 
   // sound / crt: a setting that is on or off, kept in state (saved with the shell)
   const SETTING_DEFAULTS = { sound: false, crt: true };
