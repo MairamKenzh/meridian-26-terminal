@@ -1,6 +1,8 @@
 // Tests for the shell: commands, history, redirects, XSS, quest. node --test
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { Shell, History } = require("../js/commands.js");
 
 const text = (r) => r.lines.map((l) => (l.parts ? l.parts.map((p) => p.text).join("  ") : l.text)).join("\n");
@@ -323,4 +325,121 @@ test("sort and uniq", () => {
   assert.deepEqual(lineTexts(sh.run("uniq f.txt")), ["pear", "apple", "fig", "apple"]);
   assert.match(run(sh, "sort"), /usage: sort/);
   assert.match(run(sh, "uniq /hotel"), /Is a directory/);
+});
+/* ---------- group 2: tools ---------- */
+test("calc: priority of operations (* / % before + -)", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, "calc 2+3*4"), "2+3*4 = 14");
+  assert.equal(run(sh, "calc 10 - 4 / 2"), "10 - 4 / 2 = 8");
+  assert.equal(run(sh, "calc 7 % 4 + 1"), "7 % 4 + 1 = 4");
+  assert.equal(run(sh, "calc 8 - 3 - 2"), "8 - 3 - 2 = 3");   // left to right, not 8 - (3 - 2)
+  assert.equal(run(sh, "calc 64 / 4 / 2"), "64 / 4 / 2 = 8");
+});
+
+test("calc: brackets, minus signs, decimals", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, "calc (2+3)*4"), "(2+3)*4 = 20");
+  assert.equal(run(sh, "calc ((1+2)*(3+4))"), "((1+2)*(3+4)) = 21");
+  assert.equal(run(sh, "calc -3 + 5"), "-3 + 5 = 2");
+  assert.equal(run(sh, "calc 2 * -(1 + 1)"), "2 * -(1 + 1) = -4");
+  assert.equal(run(sh, "calc 0.1 + 0.2"), "0.1 + 0.2 = 0.3");
+  assert.equal(run(sh, "calc .5 * 4"), ".5 * 4 = 2");
+  assert.equal(run(sh, "calc 1 / 3"), "1 / 3 = 0.333333333333");
+});
+
+test("calc: division by zero is a clear error", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, "calc 1/0"), "calc: division by zero");
+  assert.equal(run(sh, "calc 5 % (2-2)"), "calc: division by zero");
+  assert.equal(sh.run("calc 1/0").lines[0].cls, "err");
+});
+
+test("calc: rubbish like 2+abc, unclosed brackets and empty input are errors", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "calc 2+abc"), /^calc: unexpected "a" at position 3/);
+  assert.match(run(sh, "calc (2+3"), /missing "\)" at the end/);
+  assert.match(run(sh, "calc 2+3)"), /extra "\)" at position 4/);
+  assert.match(run(sh, "calc 2 3"), /expected an operator at position 3/);
+  assert.match(run(sh, "calc 2*"), /ends too early/);
+  assert.match(run(sh, "calc ()"), /expected a number at position 2/);
+  assert.match(run(sh, "calc 1.2.3"), /bad number/);
+  assert.match(run(sh, "calc"), /what should I count/);
+  assert.match(run(sh, "calc " + "(".repeat(1000) + "1" + ")".repeat(1000)), /too many brackets/);
+  assert.match(run(sh, "calc 9" + "9".repeat(400)), /too big/);
+});
+
+test("calc: alert(1) and other code are errors, never run", () => {
+  const sh = new Shell();
+  let called = 0;
+  const saved = globalThis.alert;
+  globalThis.alert = () => { called++; };
+  try {
+    for (const code of ["alert(1)", "1+alert(1)", "constructor", "this", "process.exit()", "1;2", "[1]", "'a'"]) {
+      const r = sh.run("calc " + code);
+      assert.equal(r.lines[0].cls, "err", code);
+      assert.match(r.lines[0].text, /^calc: unexpected/, code);
+    }
+  } finally { globalThis.alert = saved; }
+  assert.equal(called, 0);
+  // and the project never uses eval or new Function anywhere in js/
+  const src = ["parser", "fs", "world", "commands", "terminal"].map((f) => fs.readFileSync(path.join(__dirname, "../js", f + ".js"), "utf8")).join("\n");
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /\beval\s*\(|new\s+Function\b/);
+});
+
+test("dice rolls 1–6, N dice add up, wrong N is an error", () => {
+  const sh = new Shell();
+  for (let i = 0; i < 30; i++) {
+    const n = Number(run(sh, "dice").split("  ")[1]);
+    assert.ok(n >= 1 && n <= 6, String(n));
+  }
+  const saved = Math.random;
+  Math.random = () => 0.99;   // every die shows 6
+  try { assert.equal(run(sh, "dice 3"), "⚅ ⚅ ⚅  6 + 6 + 6 = 18"); } finally { Math.random = saved; }
+  assert.match(run(sh, "dice 0"), /from 1 to 20/);
+  assert.match(run(sh, "dice 21"), /from 1 to 20/);
+  assert.match(run(sh, "dice two"), /usage: dice/);
+});
+
+test("rev turns text around (emoji stay whole)", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, 'rev "hello world"'), "dlrow olleh");
+  assert.equal(run(sh, "rev ab🛎"), "🛎ba");
+  assert.match(run(sh, "rev"), /what should I turn around/);
+});
+
+test("banner prints 5 rows of big letters; only A-Z, 0-9, space", () => {
+  const sh = new Shell();
+  const r = sh.run("banner hi 1");
+  assert.equal(r.lines.length, 5);
+  assert.equal(r.lines[0].text, "#   # #####       #");
+  assert.equal(r.lines[4].text, "#   # #####      ###");
+  assert.ok(r.lines.every((l) => l.cls === "art"));
+  assert.match(run(sh, "banner hi!"), /only letters A-Z/);
+  assert.match(run(sh, "banner <b>"), /only letters A-Z/);
+  assert.match(run(sh, "banner abcdefghijklm"), /too long \(13 characters, max 12\)/);
+  assert.match(run(sh, "banner"), /what should I write/);
+});
+
+test("cal shows October 1926 starting on a Friday, with the 13th marked", () => {
+  const sh = new Shell();
+  const r = sh.run("cal");
+  assert.equal(r.lines[0].text, "    October 1926");
+  assert.equal(r.lines[1].text, "Su Mo Tu We Th Fr Sa");
+  const row = (l) => l.parts.map((p) => p.text).join("");
+  assert.equal(row(r.lines[2]), "                1  2"); // the 1st under "Fr"
+  assert.equal(row(r.lines[2]).indexOf("1"), r.lines[1].text.indexOf("Fr") + 1);
+  assert.equal(row(r.lines[4]), "10 11 12 13 14 15 16");
+  const marked = r.lines.flatMap((l) => l.parts || []).filter((p) => p.cls === "cal-mark");
+  assert.deepEqual(marked.map((p) => p.text), ["13"]);
+  assert.equal(row(r.lines[6]), "24 25 26 27 28 29 30");
+  assert.equal(row(r.lines[7]), "31");
+});
+
+test("uptime and uname", () => {
+  const sh = new Shell();
+  assert.match(run(sh, "uptime"), /^up 36,525 days/);
+  assert.equal(run(sh, "uname"), "MERIDIAN-26 OS 1.26 (steam-powered)");
+  assert.match(run(sh, "uname -a"), /^MERIDIAN-26 OS 1\.26 \(steam-powered\) reception-tty1/);
+  assert.match(run(sh, "uname -x"), /only -a/);
 });

@@ -162,6 +162,7 @@ body {
 .help-usage { flex: 0 0 34ch; white-space: pre-wrap; }
 .help-desc { flex: 1; min-width: 0; }
 .cmd-echo { margin-top: 2px; }
+.cal-mark { background: var(--accent); color: var(--bg); text-shadow: none; border-radius: 3px; }
 
 .input-line { display: flex; align-items: baseline; gap: .5ch; }
 .input-line[hidden] { display: none; }

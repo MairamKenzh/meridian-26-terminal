@@ -84,6 +84,14 @@
     sort: ["sort [-r] file", "Print the lines of a file in A-Z order. -r: Z-A."],
     uniq: ["uniq file", "Print a file without repeated lines that stand next to each other (sort first to remove all)."],
     man: ["man command", "The manual page of a command. Same as help command."],
+    // tools
+    calc: ["calc expression", "Calculator: numbers, + - * / %, brackets. Example: calc (2 + 3) * 4"],
+    dice: ["dice [N]", "Roll one die, or N dice (up to 20)."],
+    rev: ["rev text", "Print the text backwards."],
+    banner: ["banner text", "Print text in big letters (A-Z, 0-9 and spaces, up to 12)."],
+    cal: ["cal", "The calendar of October 1926. One day is marked."],
+    uptime: ["uptime", "How long the hotel computer has been running."],
+    uname: ["uname [-a]", "The name of the system. -a: everything about it."],
   };
   // The same groups feed the help command and the Commands panel on the page,
   // so the two lists can never disagree. Secret commands are not in HELP on purpose.
@@ -91,7 +99,7 @@
   const HELP_GROUPS = [
     { key: "basics", title: "Level 1", names: ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"] },
     { key: "files", title: "Files", names: ["tree", "cp", "mv", "rm", "rmdir", "find", "grep", "head", "tail", "wc", "sort", "uniq", "man"] },
-    { key: "tools", title: "Tools", names: ["whoami", "date", "theme", "reset"] },
+    { key: "tools", title: "Tools", names: ["calc", "dice", "rev", "banner", "cal", "date", "uptime", "uname", "whoami", "theme", "reset"] },
     { key: "fun", title: "Hotel", names: ["quest", "unlock", "fortune", "cowsay", "coffee", "hack"] },
   ];
 
@@ -366,6 +374,67 @@
       return textLines(this.fs.read(args[0])).filter((l, i, all) => i === 0 || l !== all[i - 1]).map((l) => out(l));
     },
 
+    /* ---------- tools ---------- */
+    calc(args) {
+      const expr = args.join(" ");
+      if (!expr.trim()) return [err("calc: what should I count? Example: calc (2 + 3) * 4")];
+      try {
+        return [out(`${expr} = ${formatNumber(calculate(expr))}`)];
+      } catch (e) {
+        return [err("calc: " + e.message)];
+      }
+    },
+
+    dice(args) {
+      if (args.length > 1 || (args[0] !== undefined && !/^\d+$/.test(args[0]))) return [err("dice: usage: dice [N]   (N is a whole number from 1 to 20)")];
+      const n = args[0] === undefined ? 1 : Number(args[0]);
+      if (n < 1 || n > 20) return [err("dice: you can roll from 1 to 20 dice")];
+      const FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
+      const rolls = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));
+      const faces = rolls.map((r) => FACES[r - 1]).join(" ");
+      const sum = rolls.reduce((a, b) => a + b, 0);
+      return [out(n === 1 ? `${faces}  ${sum}` : `${faces}  ${rolls.join(" + ")} = ${sum}`, "accent")];
+    },
+
+    rev(args) {
+      if (!args.length) return [err("rev: what should I turn around? Example: rev hello")];
+      return [out(Array.from(args.join(" ")).reverse().join(""))]; // Array.from keeps emoji in one piece
+    },
+
+    banner(args) {
+      const text = args.join(" ").toUpperCase();
+      if (!text.trim()) return [err("banner: what should I write? Example: banner hotel")];
+      if (!/^[A-Z0-9 ]+$/.test(text)) return [err("banner: only letters A-Z, digits 0-9 and spaces")];
+      if (text.length > 12) return [err(`banner: too long (${text.length} characters, max 12)`)];
+      return [0, 1, 2, 3, 4].map((row) => out(Array.from(text, (ch) => BIG[ch][row]).join(" ").replace(/\s+$/, ""), "art"));
+    },
+
+    cal() {
+      // October 1926; the weekday of the 1st comes from Date, not from a guess
+      const first = new Date(1926, 9, 1).getDay();
+      const cells = Array(first).fill(0).concat(Array.from({ length: 31 }, (_, i) => i + 1));
+      const lines = [out("    October 1926", "accent"), out("Su Mo Tu We Th Fr Sa", "dim")];
+      for (let i = 0; i < cells.length; i += 7) {
+        const parts = [];
+        cells.slice(i, i + 7).forEach((d, k) => {
+          if (k) parts.push({ text: " " });
+          parts.push({ text: d ? String(d).padStart(2) : "  ", cls: d === 13 ? "cal-mark" : "" });
+        });
+        lines.push({ cls: "art", sep: "", parts });
+      }
+      lines.push(out(""), out("13 — the night the hotel clocks stopped.", "dim"));
+      return lines;
+    },
+
+    uptime() {
+      return [out("up 36,525 days, 1 guest, load average: 0.13, 0.13, 3.13"), out("(nobody has switched it off since 1926. Nobody dares.)", "dim")];
+    },
+
+    uname(args) {
+      if (args.length && !(args.length === 1 && args[0] === "-a")) return [err("uname: only -a is known here")];
+      return [out(args[0] === "-a" ? "MERIDIAN-26 OS 1.26 (steam-powered) reception-tty1 brass-valves 640K Grand-Meridian-Hotel" : "MERIDIAN-26 OS 1.26 (steam-powered)")];
+    },
+
     ls(args) {
       const { flags, rest } = splitFlags(args, ["a", "l"]);
       const targets = rest.length ? rest : ["."];
@@ -621,6 +690,115 @@
     },
   };
 
+  /* ---------- calc: our own little parser, NO eval() and NO new Function() ----------
+     1. tokenize: the text becomes a list of tokens: numbers and + - * / % ( ).
+        Any other character (a letter, a quote, ";") is an error right away,
+        so "alert(1)" can never be run: it is not even read past the "a".
+     2. parse with "recursive descent", one function per level of priority:
+          expr   = term   { ("+" | "-") term }      lowest priority
+          term   = unary  { ("*" | "/" | "%") unary }
+          unary  = { "+" | "-" } primary             -5, --5
+          primary = number | "(" expr ")"            highest priority
+        Because term() is called from inside expr(), * and / are done before + and -. */
+  const CALC_MAX_DEPTH = 50;
+  function tokenize(src) {
+    const tokens = [];
+    let i = 0;
+    while (i < src.length) {
+      const ch = src[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      const num = /^(\d+(\.\d*)?|\.\d+)/.exec(src.slice(i));
+      if (num) {
+        if (/^[\d.]/.test(src.slice(i + num[0].length))) throw new Error(`bad number at position ${i + 1}`);
+        tokens.push({ type: "num", value: Number(num[0]), pos: i + 1 });
+        i += num[0].length;
+        continue;
+      }
+      if ("+-*/%()".includes(ch)) { tokens.push({ type: ch, pos: i + 1 }); i++; continue; }
+      throw new Error(`unexpected "${ch}" at position ${i + 1} (only numbers, + - * / % and brackets)`);
+    }
+    return tokens;
+  }
+  function calculate(src) {
+    const tokens = tokenize(String(src));
+    if (!tokens.length) throw new Error("nothing to count");
+    let k = 0;
+    let depth = 0;
+    const peek = () => tokens[k];
+    const where = () => (peek() ? `at position ${peek().pos}` : "at the end");
+
+    function expr() {
+      let value = term();
+      while (peek() && (peek().type === "+" || peek().type === "-")) {
+        const op = tokens[k++].type;
+        const right = term();
+        value = op === "+" ? value + right : value - right;
+      }
+      return value;
+    }
+    function term() {
+      let value = unary();
+      while (peek() && "*/%".includes(peek().type)) {
+        const op = tokens[k++].type;
+        const right = unary();
+        if ((op === "/" || op === "%") && right === 0) throw new Error("division by zero");
+        value = op === "*" ? value * right : op === "/" ? value / right : value % right;
+      }
+      return value;
+    }
+    function unary() {
+      let sign = 1;
+      while (peek() && (peek().type === "+" || peek().type === "-")) { if (tokens[k++].type === "-") sign = -sign; } // a loop, not recursion
+      return sign * primary();
+    }
+    function primary() {
+      const t = peek();
+      if (!t) throw new Error("the expression ends too early: a number is missing");
+      if (t.type === "num") { k++; return t.value; }
+      if (t.type === "(") {
+        if (++depth > CALC_MAX_DEPTH) throw new Error(`too many brackets inside each other (max ${CALC_MAX_DEPTH})`);
+        k++;
+        const value = expr();
+        if (!peek() || peek().type !== ")") throw new Error(`missing ")" ${where()}`);
+        k++;
+        depth--;
+        return value;
+      }
+      throw new Error(`expected a number ${where()}, found "${t.type}"`);
+    }
+
+    const value = expr();
+    if (k < tokens.length) {
+      const t = tokens[k];
+      throw new Error(t.type === ")" ? `extra ")" at position ${t.pos}` : `expected an operator at position ${t.pos}`);
+    }
+    if (!Number.isFinite(value)) throw new Error("the number is too big");
+    return value;
+  }
+  // 0.1 + 0.2 shows 0.3, not 0.30000000000000004
+  function formatNumber(n) {
+    const r = Number(n.toPrecision(12));
+    return Object.is(r, -0) ? "0" : String(r);
+  }
+
+  // banner font: 5 rows per character, rows separated by "|"
+  const BIG = {};
+  Object.entries({
+    A: " ### |#   #|#####|#   #|#   #", B: "#### |#   #|#### |#   #|#### ", C: " ####|#    |#    |#    | ####",
+    D: "#### |#   #|#   #|#   #|#### ", E: "#####|#    |#### |#    |#####", F: "#####|#    |#### |#    |#    ",
+    G: " ####|#    |#  ##|#   #| ### ", H: "#   #|#   #|#####|#   #|#   #", I: "#####|  #  |  #  |  #  |#####",
+    J: "#####|   # |   # |#  # | ##  ", K: "#   #|#  # |###  |#  # |#   #", L: "#    |#    |#    |#    |#####",
+    M: "#   #|## ##|# # #|#   #|#   #", N: "#   #|##  #|# # #|#  ##|#   #", O: " ### |#   #|#   #|#   #| ### ",
+    P: "#### |#   #|#### |#    |#    ", Q: " ### |#   #|# # #|#  # | ## #", R: "#### |#   #|#### |#  # |#   #",
+    S: " ####|#    | ### |    #|#### ", T: "#####|  #  |  #  |  #  |  #  ", U: "#   #|#   #|#   #|#   #| ### ",
+    V: "#   #|#   #|#   #| # # |  #  ", W: "#   #|#   #|# # #|## ##|#   #", X: "#   #| # # |  #  | # # |#   #",
+    Y: "#   #| # # |  #  |  #  |  #  ", Z: "#####|   # |  #  | #   |#####",
+    0: " ### |#  ##|# # #|##  #| ### ", 1: "  #  | ##  |  #  |  #  | ### ", 2: " ### |#   #|  ## | #   |#####",
+    3: "#### |    #| ### |    #|#### ", 4: "#   #|#   #|#####|    #|    #", 5: "#####|#    |#### |    #|#### ",
+    6: " ### |#    |#### |#   #| ### ", 7: "#####|    #|   # |  #  |  #  ", 8: " ### |#   #| ### |#   #| ### ",
+    9: " ### |#   #| ####|    #| ### ", " ": "   |   |   |   |   ",
+  }).forEach(([ch, rows]) => { BIG[ch] = rows.split("|"); });
+
   // The lines of a file's text; a final newline does not make an extra empty line
   function textLines(text) {
     const t = String(text).replace(/\n$/, "");
@@ -669,7 +847,7 @@
     return lines.map((l) => (l.length > width ? l.slice(0, width) : l));
   }
 
-  const api = { Shell, History, THEMES, HELP, HELP_GROUPS, MAX_INPUT, MAX_LINES, MAX_LINE_CHARS };
+  const api = { Shell, History, THEMES, HELP, HELP_GROUPS, calculate, MAX_INPUT, MAX_LINES, MAX_LINE_CHARS };
   if (isNode) module.exports = api;
   else root.Meridian = api;
 })(this);

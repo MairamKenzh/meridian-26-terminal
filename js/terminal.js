@@ -32,8 +32,10 @@
     const div = document.createElement("div");
     div.className = "line" + (line.cls ? " " + line.cls : "");
     if (line.parts) {
+      // parts are joined with two spaces, unless the line says otherwise (help rows, the calendar)
+      const sep = line.cls === "help-row" ? "" : line.sep !== undefined ? line.sep : "  ";
       line.parts.forEach((p, i) => {
-        if (i && line.cls !== "help-row") div.appendChild(document.createTextNode("  "));
+        if (i && sep) div.appendChild(document.createTextNode(sep));
         const span = document.createElement("span");
         if (p.cls) span.className = p.cls;
         span.textContent = p.text;        // text, never HTML
