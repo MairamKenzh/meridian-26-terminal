@@ -170,6 +170,67 @@
       return abs;
     }
 
+    // rmdir: only an EMPTY folder can be removed this way
+    rmdir(path) {
+      const abs = this.normalize(path);
+      const node = this.getNode(path, { allowLockedTarget: true });
+      if (node.type !== "dir") fail("ENOTDIR", path);
+      if (Object.keys(node.children).length) fail("ENOTEMPTY", path);
+      return this.remove(abs, { recursive: true });
+    }
+
+    // If `to` is an existing folder, the item goes inside it with its own name.
+    targetPath(from, to) {
+      const src = this.normalize(from);
+      const dst = this.normalize(to);
+      return this.isDir(dst) ? (dst === "/" ? "" : dst) + "/" + this.baseName(src) : dst;
+    }
+
+    // cp copies files only (no -r): a copy of a whole folder is not needed in the hotel
+    copy(from, to) {
+      const node = this.getNode(from);
+      if (node.type === "dir") throw new FsError("EISDIR", `${from}: ${ERR.EISDIR} (cp copies files only)`);
+      const dst = this.targetPath(from, to);
+      if (dst === this.normalize(from)) throw new FsError("EINVAL", `${from}: source and destination are the same file`);
+      return this.write(dst, node.content);
+    }
+
+    move(from, to) {
+      const src = this.normalize(from);
+      if (src === "/" || src === HOME || src === "/home") fail("EBUSY", from);
+      if (this.cwd === src || this.cwd.startsWith(src + "/")) fail("EBUSY", from + " (you are inside it)");
+      const node = this.getNode(from);               // locked rooms can't be moved
+      const dst = this.targetPath(from, to);
+      if (dst === src) return dst;                   // mv a a: nothing to do
+      if (dst.startsWith(src + "/")) throw new FsError("EINVAL", `${from}: can't move a folder into itself`);
+      const { parent, name } = this.prepareCreate(dst);
+      const existing = parent.children[name];
+      if (existing && existing.type === "dir") fail("EEXIST", dst);
+      if (existing && node.type === "dir") fail("EEXIST", dst);
+      const oldParent = this.getNode(this.parentOf(src));
+      delete oldParent.children[this.baseName(src)];
+      parent.children[name] = node;
+      return dst;
+    }
+
+    // Every item under a folder (not inside locked rooms), as [absolute path, node]
+    walk(path = ".", { all = false } = {}) {
+      const start = this.normalize(path);
+      const node = this.getNode(start);
+      const found = [];
+      const visit = (n, abs) => {
+        if (n.type !== "dir" || n.locked) return;
+        for (const name of Object.keys(n.children).sort((a, b) => a.localeCompare(b))) {
+          if (!all && name.startsWith(".")) continue;
+          const childAbs = (abs === "/" ? "" : abs) + "/" + name;
+          found.push([childAbs, n.children[name]]);
+          visit(n.children[name], childAbs);
+        }
+      };
+      visit(node, start);
+      return found;
+    }
+
     unlock(path, code) {
       const node = this.getNode(path, { allowLockedTarget: true });
       if (node.type !== "dir" || !node.locked) return "not-locked";

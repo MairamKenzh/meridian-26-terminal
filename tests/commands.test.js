@@ -6,9 +6,9 @@ const { Shell, History } = require("../js/commands.js");
 const text = (r) => r.lines.map((l) => (l.parts ? l.parts.map((p) => p.text).join("  ") : l.text)).join("\n");
 const run = (sh, line) => text(sh.run(line));
 
-test("every level-1 command exists and help lists it", () => {
+test("every level-1 command exists and help basics lists it", () => {
   const sh = new Shell();
-  const help = run(sh, "help");
+  const help = run(sh, "help basics");
   for (const c of ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"]) {
     assert.ok(sh.commands[c], c + " exists");
     assert.match(help, new RegExp("^  " + c + "\\b", "m"));
@@ -121,7 +121,9 @@ test("Tab completion for commands and paths", () => {
   assert.equal(sh.complete("hi").line, "history ");
   assert.equal(sh.complete("cat rea").line, "cat readme.txt ");
   assert.equal(sh.complete("cd /hotel/lo").line, "cd /hotel/lobby/");
-  assert.deepEqual(sh.complete("c").options.sort(), ["cat", "cd", "checkout", "clear", "coffee", "cowsay"]);
+  const cOptions = sh.complete("c").options.sort();
+  assert.deepEqual(cOptions, Object.keys(sh.commands).filter((n) => n.startsWith("c")).sort());
+  for (const c of ["cat", "cd", "checkout", "clear", "coffee", "cowsay"]) assert.ok(cOptions.includes(c), c);
 });
 
 test("the full quest: guest book → hidden note → recipe → unlock → diary → checkout", () => {
@@ -204,7 +206,121 @@ test("Commands panel data: every command in HELP exists in the command table", (
   // the panel groups show every HELP entry exactly once, and only HELP entries
   const grouped = HELP_GROUPS.flatMap((g) => g.names);
   assert.deepEqual([...grouped].sort(), Object.keys(HELP).sort());
-  assert.deepEqual(HELP_GROUPS.map((g) => g.title), ["Level 1", "More", "Hotel"]);
+  assert.equal(HELP_GROUPS[0].title, "Level 1");
+  assert.equal(new Set(HELP_GROUPS.map((g) => g.key)).size, HELP_GROUPS.length, "group keys are unique");
+  for (const g of HELP_GROUPS) assert.equal(HELP[g.key], undefined, g.key + " is a group, not a command");
   // the secret ending stays secret: not in HELP, so not in the panel either
   assert.equal(HELP.checkout, undefined);
+});
+/* ---------- group 1: files ---------- */
+const lineTexts = (r) => r.lines.map((l) => (l.parts ? l.parts.map((p) => p.text).join("  ") : l.text));
+const freshWithFile = (content) => { const sh = new Shell(); sh.fs.write("f.txt", content); return sh; };
+
+test("help shows groups; help <group> and help <command> show details; man = help", () => {
+  const sh = new Shell();
+  const short = run(sh, "help");
+  assert.match(short, /Level 1 {2}\(help basics\)/);
+  assert.match(short, /Files {2}\(help files\)/);
+  assert.match(short, /grep/);
+  assert.match(run(sh, "help files"), /^ {2}grep \[-i\] word file\.\.\..*with line numbers/m);
+  assert.match(run(sh, "help fun"), /^ {2}quest/m);
+  assert.match(run(sh, "help grep"), /^grep \[-i\] word file/);
+  assert.equal(run(sh, "man grep"), run(sh, "help grep"));
+  assert.match(run(sh, "man"), /man: which command/);
+  assert.match(run(sh, "man dance"), /no manual entry for "dance"/);
+  assert.match(run(sh, "help dance"), /no help for "dance"[\s\S]*Groups: basics, files/);
+});
+
+test("grep finds lines with line numbers; -i ignores case; errors are clear", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, "grep Vance /hotel/lobby/guestbook.txt"), "5:  13 Oct   Miss E. Vance        room 313   ...");
+  assert.equal(run(sh, "grep vance /hotel/lobby/guestbook.txt"), '(no lines with "vance")');
+  assert.match(run(sh, "grep -i VANCE /hotel/lobby/guestbook.txt"), /^5: {2}13 Oct/);
+  assert.match(run(sh, "grep boiler /hotel/basement/boiler.log /etc/motd"), /^\/hotel\/basement\/boiler\.log:1: {2}02:13/);
+  assert.match(run(sh, "grep room"), /usage: grep/);
+  assert.match(run(sh, "grep room nope.txt"), /grep: nope\.txt: No such file or directory/);
+  assert.match(run(sh, "grep x /hotel"), /Is a directory/);
+});
+
+test("head and tail: 10 lines by default, -n N, -nN, bad numbers", () => {
+  const sh = freshWithFile(Array.from({ length: 15 }, (_, i) => "line " + (i + 1)).join("\n") + "\n");
+  assert.deepEqual(lineTexts(sh.run("head f.txt")), Array.from({ length: 10 }, (_, i) => "line " + (i + 1)));
+  assert.deepEqual(lineTexts(sh.run("head -n 2 f.txt")), ["line 1", "line 2"]);
+  assert.deepEqual(lineTexts(sh.run("tail -n 2 f.txt")), ["line 14", "line 15"]);
+  assert.deepEqual(lineTexts(sh.run("tail -n3 f.txt")), ["line 13", "line 14", "line 15"]);
+  assert.equal(lineTexts(sh.run("tail f.txt")).length, 10);
+  assert.deepEqual(lineTexts(sh.run("tail -n 0 f.txt")), []);
+  assert.match(run(sh, "head -n abc f.txt"), /invalid number of lines: "abc"/);
+  assert.match(run(sh, "head -n"), /-n needs a number/);
+  assert.match(run(sh, "tail"), /which file/);
+  assert.match(run(sh, "head -x f.txt"), /unknown option -x/);
+});
+
+test("wc counts lines, words and characters", () => {
+  const sh = freshWithFile("one two\nthree\n");
+  assert.equal(lineTexts(sh.run("wc f.txt"))[1], "      2      3     14  f.txt");
+  sh.fs.write("g.txt", "a b c");
+  assert.match(run(sh, "wc f.txt g.txt"), / {6}3 {6}6 {5}19 {2}total/);
+  assert.match(run(sh, "wc"), /which file/);
+});
+
+test("cp copies a file, also into a folder; refuses folders and the same file", () => {
+  const sh = new Shell();
+  run(sh, "cp todo.txt copy.txt");
+  assert.equal(sh.fs.read("copy.txt"), sh.fs.read("todo.txt"));
+  run(sh, "mkdir box");
+  run(sh, "cp todo.txt box");
+  assert.equal(sh.fs.read("box/todo.txt"), sh.fs.read("todo.txt"));
+  assert.match(run(sh, "cp box other"), /Is a directory \(cp copies files only\)/);
+  assert.match(run(sh, "cp todo.txt todo.txt"), /same file/);
+  assert.match(run(sh, "cp nope.txt x"), /No such file/);
+  assert.match(run(sh, "cp todo.txt /hotel/floor3/room313"), /locked/);
+  assert.match(run(sh, "cp todo.txt"), /usage: cp/);
+});
+
+test("mv renames and moves; never into itself; locked rooms stay", () => {
+  const sh = new Shell();
+  run(sh, "mv todo.txt done.txt");
+  assert.ok(sh.fs.exists("done.txt") && !sh.fs.exists("todo.txt"));
+  run(sh, "mkdir a");
+  run(sh, "mv done.txt a");
+  assert.ok(sh.fs.exists("a/done.txt"));
+  run(sh, "mv a b");
+  assert.ok(sh.fs.exists("b/done.txt") && !sh.fs.exists("a"));
+  assert.match(run(sh, "mv b b/inner"), /into itself/);
+  assert.match(run(sh, "mv /hotel/floor3/room313 ~"), /locked/);
+  assert.match(run(sh, "mv ~ /tmp"), /Refusing/);
+  assert.match(run(sh, "mv nope x"), /No such file/);
+  assert.match(run(sh, "mv x"), /usage: mv/);
+});
+
+test("find looks in all folders below, skips hidden files and locked rooms", () => {
+  const sh = new Shell();
+  assert.equal(run(sh, "find /hotel guest"), "/hotel/lobby/guestbook.txt");
+  assert.equal(run(sh, "find / ROOM31").split("\n").join(","), "/hotel/floor3/room311/,/hotel/floor3/room312/,/hotel/floor3/room313/");
+  assert.doesNotMatch(run(sh, "find / note"), /desk_note/);   // the quest clue is still found with ls -a
+  assert.match(run(sh, "find / diary"), /nothing called "diary"/); // not inside the locked room
+  assert.match(run(sh, "find readme"), /^\/home\/guest\/readme\.txt$/);
+  assert.match(run(sh, "find /hotel zzz"), /nothing called "zzz"/);
+  assert.match(run(sh, "find"), /usage: find/);
+});
+
+test("rmdir removes only empty folders", () => {
+  const sh = new Shell();
+  run(sh, "mkdir empty");
+  assert.equal(run(sh, "rmdir empty"), "");
+  assert.ok(!sh.fs.exists("empty"));
+  assert.match(run(sh, "rmdir /hotel/lobby"), /Directory not empty \(use rm -r/);
+  assert.match(run(sh, "rmdir todo.txt"), /Not a directory/);
+  assert.match(run(sh, "rmdir nope"), /No such file/);
+  assert.match(run(sh, "rmdir"), /which folder/);
+});
+
+test("sort and uniq", () => {
+  const sh = freshWithFile("pear\napple\napple\nfig\napple\n");
+  assert.deepEqual(lineTexts(sh.run("sort f.txt")), ["apple", "apple", "apple", "fig", "pear"]);
+  assert.deepEqual(lineTexts(sh.run("sort -r f.txt")), ["pear", "fig", "apple", "apple", "apple"]);
+  assert.deepEqual(lineTexts(sh.run("uniq f.txt")), ["pear", "apple", "fig", "apple"]);
+  assert.match(run(sh, "sort"), /usage: sort/);
+  assert.match(run(sh, "uniq /hotel"), /Is a directory/);
 });

@@ -72,16 +72,27 @@
     cowsay: ["cowsay [text]", "A moth says your text. (The hotel has no cows.)"],
     coffee: ["coffee", "Order coffee from room service."],
     hack: ["hack", "Hack the mainframe. Sort of."],
+    // files, like a real terminal
+    grep: ["grep [-i] word file...", "Show the lines that contain a word, with line numbers. -i ignores upper/lower case."],
+    head: ["head [-n N] file...", "Show the first N lines of a file (10 if you don't say)."],
+    tail: ["tail [-n N] file...", "Show the last N lines of a file (10 if you don't say)."],
+    wc: ["wc file...", "Count lines, words and characters in a file."],
+    cp: ["cp from to", "Copy a file. If 'to' is a folder, the copy goes inside it."],
+    mv: ["mv from to", "Move or rename a file or folder. If 'to' is a folder, it goes inside it."],
+    find: ["find [path] name", "Find files and folders whose name contains 'name', in all folders below."],
+    rmdir: ["rmdir folder...", "Delete a folder, but only if it is empty."],
+    sort: ["sort [-r] file", "Print the lines of a file in A-Z order. -r: Z-A."],
+    uniq: ["uniq file", "Print a file without repeated lines that stand next to each other (sort first to remove all)."],
+    man: ["man command", "The manual page of a command. Same as help command."],
   };
-  const LEVEL1 = ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"];
-  const EXTRA = ["tree", "rm", "whoami", "date", "theme", "reset"];
-  const FUN = ["quest", "unlock", "fortune", "cowsay", "coffee", "hack"];
   // The same groups feed the help command and the Commands panel on the page,
   // so the two lists can never disagree. Secret commands are not in HELP on purpose.
+  // key = the word for "help <key>"
   const HELP_GROUPS = [
-    { title: "Level 1", names: LEVEL1 },
-    { title: "More", names: EXTRA },
-    { title: "Hotel", names: FUN },
+    { key: "basics", title: "Level 1", names: ["help", "ls", "cd", "pwd", "cat", "mkdir", "touch", "echo", "clear", "history"] },
+    { key: "files", title: "Files", names: ["tree", "cp", "mv", "rm", "rmdir", "find", "grep", "head", "tail", "wc", "sort", "uniq", "man"] },
+    { key: "tools", title: "Tools", names: ["whoami", "date", "theme", "reset"] },
+    { key: "fun", title: "Hotel", names: ["quest", "unlock", "fortune", "cowsay", "coffee", "hack"] },
   ];
 
   const QUEST_STEPS = [
@@ -242,21 +253,117 @@
 
   /* ---------- the commands ---------- */
   Shell.prototype.commands = {
-    help(args) {
-      if (args[0]) {
-        const h = HELP[args[0].toLowerCase()];
-        if (!h) return [err(`help: no help for "${args[0]}"`)];
-        return [out(h[0], "accent"), out("  " + h[1])];
-      }
+    // help → short list of groups · help <group> → that group in detail · help <command> → one command
+    help(args, p, name = "help") {
       // usage + description as two parts, so the page can stack them on narrow screens
       const row = (names) => names.map((n) => ({ cls: "help-row", parts: [{ text: "  " + HELP[n][0], cls: "help-usage" }, { text: HELP[n][1], cls: "help-desc" }] }));
-      // first group under the main title, the others under their own title
-      const groups = HELP_GROUPS.flatMap((g, i) => (i === 0 ? row(g.names) : [out(""), out(g.title + ":", "accent"), ...row(g.names)]));
-      return [
-        out("MERIDIAN-26 · commands", "accent"),
-        ...groups,
-        out(""), out("Tips: Tab completes names · ↑/↓ history · Ctrl+L clears · \"quotes\" keep spaces", "dim"),
-      ];
+      if (args[0]) {
+        const word = args[0].toLowerCase();
+        const group = HELP_GROUPS.find((g) => g.key === word || g.title.toLowerCase() === word);
+        if (group) return [out(`${group.title} · help ${group.key}`, "accent"), ...row(group.names)];
+        const h = HELP[word];
+        if (!h) {
+          return [err(name === "man" ? `man: no manual entry for "${args[0]}"` : `help: no help for "${args[0]}"`),
+            out("  Groups: " + HELP_GROUPS.map((g) => g.key).join(", "), "dim")];
+        }
+        return [out(h[0], "accent"), out("  " + h[1])];
+      }
+      const lines = [out("MERIDIAN-26 · commands", "accent")];
+      HELP_GROUPS.forEach((g) => {
+        lines.push(out(""), out(`${g.title}  (help ${g.key})`, "accent"), out("  " + g.names.join("  ")));
+      });
+      lines.push(out(""),
+        out("help <group> or help <command> for details. Example: help files, help grep", "dim"),
+        out("Tips: Tab completes names · ↑/↓ history · Ctrl+L clears · \"quotes\" keep spaces", "dim"));
+      return lines;
+    },
+
+    man(args, p) {
+      if (!args.length) return [err("man: which command? Example: man ls")];
+      return this.commands.help.call(this, args, p, "man");
+    },
+
+    grep(args) {
+      const { flags, rest } = splitFlags(args, ["i"]);
+      if (rest.length < 2) return [err("grep: usage: grep [-i] word file...   (example: grep room /hotel/lobby/guestbook.txt)")];
+      const [word, ...files] = rest;
+      const norm = (s) => (flags.has("i") ? s.toLowerCase() : s);
+      const needle = norm(word);
+      const lines = [];
+      let matches = 0;
+      for (const f of files) {
+        let text;
+        try { text = this.fs.read(f); } catch (e) { lines.push(err("grep: " + e.message)); continue; }
+        textLines(text).forEach((line, i) => {
+          if (!norm(line).includes(needle)) return;
+          matches++;
+          const where = (files.length > 1 ? f + ":" : "") + (i + 1) + ":";
+          lines.push({ parts: [{ text: where, cls: "dim" }, { text: line }] });
+        });
+      }
+      if (!matches && lines.every((l) => l.cls !== "err")) lines.push(out(`(no lines with "${word}")`, "dim"));
+      return lines;
+    },
+
+    head(args) { return headTail.call(this, "head", args); },
+    tail(args) { return headTail.call(this, "tail", args); },
+
+    wc(args) {
+      if (!args.length) return [err("wc: which file? Example: wc readme.txt")];
+      const rows = [];
+      const lines = [];
+      for (const f of args) {
+        try {
+          const text = this.fs.read(f);
+          rows.push([textLines(text).length, (text.match(/\S+/g) || []).length, text.length, f]);
+        } catch (e) { lines.push(err("wc: " + e.message)); }
+      }
+      if (rows.length > 1) rows.push([0, 1, 2].map((k) => rows.reduce((s, r) => s + r[k], 0)).concat("total"));
+      if (rows.length) lines.unshift(out("  lines  words  chars", "dim"), ...rows.map((r) => out(r.slice(0, 3).map((n) => String(n).padStart(7)).join("") + "  " + r[3])));
+      return lines;
+    },
+
+    cp(args) {
+      if (args.length !== 2) return [err("cp: usage: cp from to   (example: cp todo.txt todo-copy.txt)")];
+      this.fs.copy(args[0], args[1]);
+      return { lines: [], changed: true };
+    },
+
+    mv(args) {
+      if (args.length !== 2) return [err("mv: usage: mv from to   (example: mv todo.txt done.txt)")];
+      this.fs.move(args[0], args[1]);
+      return { lines: [], changed: true };
+    },
+
+    find(args) {
+      if (!args.length || args.length > 2) return [err("find: usage: find [path] name   (example: find /hotel txt)")];
+      const [start, name] = args.length === 2 ? args : [".", args[0]];
+      const needle = name.toLowerCase();
+      const hits = this.fs.walk(start).filter(([abs]) => this.fs.baseName(abs).toLowerCase().includes(needle));
+      if (!hits.length) return [out(`(nothing called "${name}" under ${this.fs.normalize(start)})`, "dim")];
+      return hits.map(([abs, node]) => out(abs + (node.type === "dir" ? "/" : ""), node.type === "dir" ? "dir" : ""));
+    },
+
+    rmdir(args) {
+      if (!args.length) return [err("rmdir: which folder? Example: rmdir photos")];
+      const lines = [];
+      for (const a of args) {
+        try { this.fs.rmdir(a); } catch (e) { lines.push(err("rmdir: " + e.message + (e.code === "ENOTEMPTY" ? " (use rm -r to delete it with everything inside)" : ""))); }
+      }
+      return { lines, changed: true };
+    },
+
+    sort(args) {
+      const { flags, rest } = splitFlags(args, ["r"]);
+      if (rest.length !== 1) return [err("sort: usage: sort [-r] file")];
+      const lines = textLines(this.fs.read(rest[0])).sort((a, b) => a.localeCompare(b));
+      if (flags.has("r")) lines.reverse();
+      return lines.map((l) => out(l));
+    },
+
+    uniq(args) {
+      if (args.length !== 1) return [err("uniq: usage: uniq file")];
+      return textLines(this.fs.read(args[0])).filter((l, i, all) => i === 0 || l !== all[i - 1]).map((l) => out(l));
     },
 
     ls(args) {
@@ -513,6 +620,42 @@
       };
     },
   };
+
+  // The lines of a file's text; a final newline does not make an extra empty line
+  function textLines(text) {
+    const t = String(text).replace(/\n$/, "");
+    return t === "" ? [] : t.split("\n");
+  }
+
+  // head / tail [-n N] file...   (also -nN, like the real ones)
+  function headTail(name, args) {
+    let n = 10;
+    const files = [];
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i];
+      let value = null;
+      if (a === "-n") { value = args[++i]; if (value === undefined) return [err(`${name}: -n needs a number. Example: ${name} -n 3 readme.txt`)]; }
+      else if (/^-n.+/.test(a)) value = a.slice(2);
+      else if (a.startsWith("-") && a.length > 1) return [err(`${name}: unknown option ${a} (only -n N)`)];
+      else files.push(a);
+      if (value !== null) {
+        if (!/^\d+$/.test(value)) return [err(`${name}: invalid number of lines: "${value}" (use a whole number, like 5)`)];
+        n = Number(value);
+      }
+    }
+    if (!files.length) return [err(`${name}: which file? Example: ${name} -n 3 readme.txt`)];
+    const lines = [];
+    files.forEach((f, k) => {
+      try {
+        const all = textLines(this.fs.read(f));
+        const part = name === "head" ? all.slice(0, n) : n === 0 ? [] : all.slice(-n);
+        if (files.length > 1) lines.push(out(`==> ${f} <==`, "dim"));
+        lines.push(...part.map((l) => out(l)));
+        if (files.length > 1 && k < files.length - 1) lines.push(out(""));
+      } catch (e) { lines.push(err(`${name}: ` + e.message)); }
+    });
+    return lines;
+  }
 
   function wrap(text, width) {
     const words = text.split(/\s+/);
